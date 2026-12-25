@@ -45,7 +45,7 @@ class TariffTest {
     @Test fun `injection vendue, base inchangee, production inconnue`() {
         // 1000 W produits dont 400 W injectés, toute la journée.
         val d = day(LocalDate.of(2026, 6, 10), -400.0, 1000.0)
-        assertEquals(0.6 * 24 * 0.1985, d.cost(Tariff(Contract.BASE)).savings!!, 0.001)
+        assertEquals(0.6 * 24 * 0.1992, d.cost(Tariff(Contract.BASE)).savings!!, 0.001)
         assertEquals(0.6 * (10 * 0.10 + 14 * 0.20) + 0.4 * 24 * 0.04, d.cost(hphc).savings!!, 0.001)
         val unknown = day(LocalDate.of(2026, 6, 10), 1000.0, null).cost(hphc)
         assertNull(unknown.savings)

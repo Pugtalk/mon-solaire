@@ -4,13 +4,20 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -26,11 +33,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -40,6 +51,8 @@ import fr.monsolaire.app.R
 import fr.monsolaire.core.DayEnergy
 import fr.monsolaire.core.GridFree
 import java.time.LocalDate
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private enum class Tab(val label: String, val icon: Int) {
     HOME("Maison", R.drawable.ic_home), REPORT("Rapport", R.drawable.ic_chart),
@@ -64,8 +77,17 @@ fun AppScreen(model: MainViewModel) = SolarTheme {
 
     var gridFree by remember { mutableStateOf(GridFree()) }
     LaunchedEffect(live) { gridFree = gridFree.next(live.balance, live.timeMs) }
-    // Le fond parle de cette maison, pas de celle affichée dans l'onglet Famille.
-    val green = gridFree.active && tab != Tab.FAMILY
+    val followed = settings.familyCode != null && !settings.demo
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    if (followed) LaunchedEffect(settings.familyCode) {
+        while (true) { model.refreshFamily(); now = System.currentTimeMillis(); delay(60_000) }
+    }
+    val pager = rememberPagerState { if (followed) 2 else 1 }
+    val scope = rememberCoroutineScope()
+
+    // Le fond suit la maison affichée.
+    val showsOther = tab == Tab.HOME && pager.currentPage == 1
+    val green = if (showsOther) family.home?.isGridFree(now) == true else gridFree.active
     val background by animateColorAsState(if (green) Palette.gridFree else Palette.background, tween(if (green) 600 else 200), label = "fond")
 
     Scaffold(
@@ -80,29 +102,53 @@ fun AppScreen(model: MainViewModel) = SolarTheme {
             }
         },
     ) { padding ->
-        key(tab) {
-            Column(
-                Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Column(Modifier.widthIn(max = 560.dp).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(if (tab == Tab.HOME) "Mon Solaire" else tab.label, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-                    if (settings.demo) Row(
-                        Modifier.fillMaxWidth().background(Palette.raised, androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).padding(start = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("Démo : données fictives", Modifier.weight(1f), fontSize = 14.sp)
-                        TextButton({ model.update { it.copy(demo = false) } }) { Text("Quitter") }
-                    }
-                    if (tab == Tab.DEVICES || update.wantsAttention) UpdateCard(update, model::checkUpdate, model::downloadUpdate, model::installUpdate)
+        @Composable fun page(title: String, content: @Composable () -> Unit) = Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Column(Modifier.widthIn(max = 560.dp).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(title, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+                if (settings.demo) Row(
+                    Modifier.fillMaxWidth().background(Palette.raised, RoundedCornerShape(12.dp)).padding(start = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Démo : données fictives", Modifier.weight(1f), fontSize = 14.sp)
+                    TextButton({ model.update { it.copy(demo = false) } }) { Text("Quitter") }
+                }
+                if (tab == Tab.DEVICES || update.wantsAttention) UpdateCard(update, model::checkUpdate, model::downloadUpdate, model::installUpdate)
+                content()
+            }
+        }
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            if (tab == Tab.HOME) {
+                HorizontalPager(pager, Modifier.weight(1f)) { index ->
+                    if (index == 0) page("Mon Solaire") {
+                        HomeScreen(settings, live, day, gridFree, model::setPlug, { tab = Tab.DEVICES }, { model.update { it.copy(demo = true) } })
+                    } else page(family.home?.name ?: "L'autre maison") { OtherHome(family, now) }
+                }
+                if (followed) Dots(pager.currentPage, listOf("Ma maison", family.home?.name ?: "L'autre maison")) { scope.launch { pager.animateScrollToPage(it) } }
+            } else key(tab) {
+                page(tab.label) {
                     when (tab) {
-                        Tab.HOME -> HomeScreen(settings, live, day, gridFree, model::setPlug, { tab = Tab.DEVICES }, { model.update { it.copy(demo = true) } })
                         Tab.REPORT -> ReportScreen(settings, today, model::days)
-                        Tab.FAMILY -> FamilyScreen(settings, family, model::refreshFamily, model::follow, model::update)
-                        Tab.DEVICES -> DevicesScreen(settings, live, model::localId, model::update)
+                        Tab.FAMILY -> FamilyScreen(settings, family, model::follow, model::update)
+                        else -> DevicesScreen(settings, live, model::localId, model::update)
                     }
                 }
             }
+        }
+    }
+}
+
+/** Repère de la maison affichée ; un toucher change aussi de maison. */
+@Composable
+private fun Dots(current: Int, names: List<String>, select: (Int) -> Unit) = Row(Modifier.fillMaxWidth(), Arrangement.Center) {
+    names.forEachIndexed { i, name ->
+        Box(
+            Modifier.size(48.dp).selectable(i == current, role = Role.Tab) { select(i) }.semantics { contentDescription = "Afficher $name" },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.size(if (i == current) 10.dp else 8.dp).background(if (i == current) Palette.ink else Palette.muted.copy(alpha = 0.5f), CircleShape))
         }
     }
 }

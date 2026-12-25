@@ -26,7 +26,7 @@ Sans prise Shelly, la production peut être lue sur la page locale `status.html`
 
 ## Famille
 
-Chaque maison peut créer un code. Son téléphone dépose alors un relevé chiffré (AES-256-GCM) sur ntfy.sh, au plus toutes les 5 minutes application ouverte et environ toutes les 15 minutes sinon. Celui qui a le code voit la maison avec ses valeurs, sans pouvoir rien commander.
+Chaque maison peut créer un code. Son téléphone dépose alors un relevé chiffré (AES-256-GCM) sur ntfy.sh, au plus toutes les 5 minutes application ouverte et environ toutes les 15 minutes sinon. Celui qui a le code voit la maison avec ses valeurs en glissant sur l’écran Maison, sans pouvoir rien commander.
 
 ## Export CSV
 

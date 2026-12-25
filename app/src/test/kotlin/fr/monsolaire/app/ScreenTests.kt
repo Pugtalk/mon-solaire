@@ -308,14 +308,25 @@ class FamilyTest : ScreenTest() {
         assertEquals(-250.0, sent.gridW!!, 0.0)
         assertEquals(640.0, sent.solarW!!, 0.0)
 
+        waitFor("Dernier envoi à l'instant")
+
         // L'autre maison a déposé les siens.
         val other = fr.monsolaire.core.ShareCode.create()
         messages += other.topic to other.encrypt(fr.monsolaire.core.SharedHome("Chez Papa", System.currentTimeMillis() - 12 * 60_000, 180.0, 420.0, null))
         app.settings.update { it.copy(familyCode = other.text) }
+        waitFor("Tu suis Chez Papa")
+        rule.onNodeWithText("Maison").performClick()
+        waitFor("Production : 640")
+        shot("maison-deux")
+        rule.onNodeWithText("Mon Solaire").performTouchInput { down(center); repeat(8) { moveBy(androidx.compose.ui.geometry.Offset(-width / 3f, 0f)) }; up() }
         waitFor("Chez Papa")
         waitFor("il y a 12 min")
         rule.onNodeWithContentDescription("consommation 600", substring = true).assertExists()
         shot("famille-autre")
+        rule.onNodeWithContentDescription("Afficher Ma maison").performClick()
+        waitFor("Production : 640")
+        rule.onNodeWithText("Famille").performClick()
+        waitFor("Tu suis Chez Papa")
         rule.onNodeWithText("Ne plus suivre cette maison").performSemanticsAction(SemanticsActions.OnClick)
         waitFor("Voir une autre maison")
         assertNull(app.family.state.value.home)

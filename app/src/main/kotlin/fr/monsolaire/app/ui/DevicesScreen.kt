@@ -132,7 +132,7 @@ private fun status(configured: Boolean, connected: Boolean, error: String?, viaC
 private fun action(current: Any?) = if (current == null) "Ajouter" else "Modifier"
 
 private fun describe(t: Tariff) = when (t.contract) {
-    Contract.BASE -> "Base : ${price(t.base)} €/kWh"
+    Contract.BASE -> "Tarif fixe : ${price(t.base)} €/kWh"
     Contract.PEAK_OFFPEAK -> "Heures pleines ${price(t.peak)} €, heures creuses ${price(t.offPeak)} €\nHeures creuses : " +
         t.offPeakRanges.joinToString(" et ") { "${TimeRange.clock(it.start)} à ${TimeRange.clock(it.end)}" }
 }
@@ -284,12 +284,12 @@ private fun PriceForm(old: Tariff, close: () -> Unit, save: (Tariff) -> Unit) {
     // Trop de champs pour une boîte de dialogue : le formulaire remplace la carte.
     Card {
         Title("Prix de l'électricité")
-        RoleRow("Base", contract == Contract.BASE) { contract = Contract.BASE }
+        RoleRow("Tarif fixe, le même prix toute la journée", contract == Contract.BASE) { contract = Contract.BASE }
         RoleRow("Heures pleines et heures creuses", contract == Contract.PEAK_OFFPEAK) { contract = Contract.PEAK_OFFPEAK }
-        Note("Prix TTC du Tarif Bleu 12 kVA au 1er août 2026. Change-les ici quand le tarif évolue.")
         if (contract == Contract.BASE) {
             Field("Achat, € par kWh", base, { base = it }, keyboard = KeyboardType.Decimal)
         } else {
+            Note("Prix TTC du Tarif Bleu 12 kVA au 1er août 2026. Change-les ici quand le tarif évolue.")
             Field("Heures pleines, € par kWh", peak, { peak = it }, keyboard = KeyboardType.Decimal)
             Field("Heures creuses, € par kWh", offPeak, { offPeak = it }, keyboard = KeyboardType.Decimal)
             Note("Horaires des heures creuses, écrits sur ta facture. Exemple : 02:26 à 07:26.", Modifier.padding(top = 12.dp))

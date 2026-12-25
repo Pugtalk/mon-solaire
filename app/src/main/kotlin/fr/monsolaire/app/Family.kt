@@ -9,19 +9,20 @@ import fr.monsolaire.core.SharedHome
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** Dernier relevé reçu de l'autre maison. */
-data class FamilyState(val home: SharedHome? = null, val error: String? = null)
+/** Dernier relevé reçu de l'autre maison, et dernier envoi de celle-ci. */
+data class FamilyState(val home: SharedHome? = null, val error: String? = null, val sentMs: Long = 0, val sendError: String? = null)
 
 /** Échange de relevés chiffrés entre deux maisons, chacune avec son propre code. */
 class Family(context: Context, private val settings: SettingsStore, private val client: ShareClient) {
     private val prefs = context.getSharedPreferences("family", Context.MODE_PRIVATE)
     private val sending = Mutex()
     private val receiving = Mutex()
-    private val flow = MutableStateFlow(FamilyState(prefs.getString("latest", null)?.let(ShareCode::read)))
+    private val flow = MutableStateFlow(FamilyState(prefs.getString("latest", null)?.let(ShareCode::read), sentMs = prefs.getLong("sentMs", 0)))
     val state: StateFlow<FamilyState> = flow
 
     /** Envoie un relevé complet, au plus toutes les 5 minutes pour rester dans la limite gratuite du relais. */
@@ -36,8 +37,11 @@ class Family(context: Context, private val settings: SettingsStore, private val 
             withContext(Dispatchers.IO) {
                 client.send(code, SharedHome(s.shareName.ifBlank { "L'autre maison" }, nowMs, b.gridW, b.solarW, b.storageW))
             }
-        } catch (_: DeviceException) {
+            prefs.edit { putLong("sentMs", nowMs) }
+            flow.update { it.copy(sentMs = nowMs, sendError = null) }
+        } catch (e: DeviceException) {
             // Nouvel essai au prochain relevé.
+            flow.update { it.copy(sendError = e.message) }
         } finally {
             sending.unlock()
         }
@@ -51,12 +55,12 @@ class Family(context: Context, private val settings: SettingsStore, private val 
             prefs.edit { putString("from", code.topic) }
         }
         val old = flow.value.home
-        flow.value = try {
+        try {
             val new = withContext(Dispatchers.IO) { client.receive(code, old?.let { it.sentMs / 1000 }) }?.takeIf { it.sentMs > (old?.sentMs ?: 0) }
             if (new != null) prefs.edit { putString("latest", ShareCode.write(new)) }
-            FamilyState(new ?: old)
+            flow.update { it.copy(home = new ?: old, error = null) }
         } catch (e: DeviceException) {
-            FamilyState(old, e.message)
+            flow.update { it.copy(error = e.message) }
         }
     }
 
@@ -64,7 +68,7 @@ class Family(context: Context, private val settings: SettingsStore, private val 
 
     private fun forget() {
         prefs.edit { remove("latest"); remove("from") }
-        flow.value = FamilyState()
+        flow.update { it.copy(home = null, error = null) }
     }
 
     private companion object {

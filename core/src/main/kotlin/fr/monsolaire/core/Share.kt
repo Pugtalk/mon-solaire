@@ -100,7 +100,7 @@ class ShareClient(private val server: () -> String, private val http: OkHttpClie
         } catch (e: IOException) {
             throw UnexpectedReplyException("Partage injoignable : vérifie la connexion Internet")
         }
-        if (status == 429) throw UnexpectedReplyException("Trop de relevés envoyés aujourd'hui, le partage reprendra plus tard")
+        if (status == 429) throw UnexpectedReplyException("Le service de partage a trop de demandes depuis ce réseau, nouvel essai plus tard")
         if (status !in 200..299) throw UnexpectedReplyException("Le service de partage répond $status")
         return body
     }

@@ -34,7 +34,7 @@ enum class Contract { BASE, PEAK_OFFPEAK }
  */
 data class Tariff(
     val contract: Contract = Contract.PEAK_OFFPEAK,
-    val base: Double = 0.1985,
+    val base: Double = 0.1992,
     val peak: Double = 0.2142,
     val offPeak: Double = 0.1589,
     val offPeakRanges: List<TimeRange> = listOf(TimeRange(2 * 60 + 26, 7 * 60 + 26), TimeRange(11 * 60 + 56, 14 * 60 + 56)),

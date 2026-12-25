@@ -8,22 +8,18 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import fr.monsolaire.app.AppSettings
 import fr.monsolaire.app.FamilyState
 import fr.monsolaire.core.LiveBalance
 import fr.monsolaire.core.ShareCode
 import fr.monsolaire.core.SharedHome
-import kotlinx.coroutines.delay
 
 private const val FRESH_MS = 45 * 60_000L
 
@@ -31,20 +27,17 @@ private const val FRESH_MS = 45 * 60_000L
 fun FamilyScreen(
     settings: AppSettings,
     state: FamilyState,
-    refresh: suspend () -> Unit,
     follow: (String?) -> Unit,
     update: ((AppSettings) -> AppSettings) -> Unit,
 ) {
-    var now by remember { mutableStateOf(System.currentTimeMillis()) }
     if (settings.familyCode != null) {
-        LaunchedEffect(settings.familyCode) { while (true) { refresh(); now = System.currentTimeMillis(); delay(60_000) } }
-        val home = state.home
-        if (home != null) OtherHome(home, now)
-        else Card { Title("En attente du premier relevé"); Note("L'autre téléphone envoie un relevé environ toutes les 15 minutes, dès que son partage est activé.") }
-        state.error?.let { Note(it) }
-        TextButton({ follow(null) }) { Text("Ne plus suivre cette maison") }
+        Card {
+            Title("Tu suis ${state.home?.name ?: "une autre maison"}")
+            Note("Dans l'onglet Maison, glisse à gauche ou à droite pour passer d'une maison à l'autre.")
+            TextButton({ follow(null) }) { Text("Ne plus suivre cette maison") }
+        }
     } else Follow(follow)
-    ShareMine(settings, update)
+    ShareMine(settings, state, update)
 }
 
 @Composable
@@ -59,7 +52,7 @@ private fun Follow(follow: (String?) -> Unit) = Card {
 }
 
 @Composable
-private fun ShareMine(settings: AppSettings, update: ((AppSettings) -> AppSettings) -> Unit) = Card {
+private fun ShareMine(settings: AppSettings, state: FamilyState, update: ((AppSettings) -> AppSettings) -> Unit) = Card {
     val context = LocalContext.current
     val code = settings.shareCode
     Title("Partager ma maison")
@@ -70,6 +63,14 @@ private fun ShareMine(settings: AppSettings, update: ((AppSettings) -> AppSettin
     }
     var name by remember { mutableStateOf(settings.shareName) }
     Note("Partage activé. Garde ce code entre vous : toute personne qui l'a peut voir tes relevés. Ils passent chiffrés par le service ntfy.sh.")
+    Note(
+        when {
+            state.sendError != null -> "Dernier envoi refusé : ${state.sendError}."
+            state.sentMs > 0 -> "Dernier envoi ${age(System.currentTimeMillis() - state.sentMs)}"
+            else -> "Le premier relevé part dès que tes appareils répondent."
+        },
+        Modifier.padding(top = 6.dp),
+    )
     OutlinedTextField(
         name, { n -> name = n.take(40); update { it.copy(shareName = name.trim()) } }, Modifier.fillMaxWidth().padding(top = 8.dp),
         label = { Text("Nom affiché chez l'autre") }, singleLine = true,
@@ -91,9 +92,17 @@ internal fun age(ms: Long): String {
     }
 }
 
+/** Vrai si l'autre maison n'achetait rien au réseau lors d'un relevé encore récent. */
+fun SharedHome.isGridFree(now: Long) = now - sentMs < FRESH_MS && (gridW ?: 1.0) < 0.5
+
 @Composable
-private fun OtherHome(h: SharedHome, now: Long) {
-    Text(h.name, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+fun OtherHome(state: FamilyState, now: Long) {
+    state.error?.let { Note(it) }
+    val h = state.home
+    if (h == null) {
+        Card { Title("En attente du premier relevé"); Note("L'autre téléphone envoie un relevé environ toutes les 15 minutes, dès que son partage est activé.") }
+        return
+    }
     Note("Dernier relevé ${age(now - h.sentMs)}")
     // Une vieille puissance ne doit pas passer pour du direct.
     if (now - h.sentMs < FRESH_MS) HouseView(LiveBalance(h.gridW, h.solarW, h.storageW, null))
