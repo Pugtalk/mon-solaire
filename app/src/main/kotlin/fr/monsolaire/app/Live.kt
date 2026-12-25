@@ -30,7 +30,8 @@ data class LiveState(
     val timeMs: Long = 0,
 )
 
-private const val POLL_MS = 3_000L
+private const val GRID_POLL_MS = 1_000L
+private const val PLUG_POLL_MS = 2_000L
 private const val CLOUD_POLL_MS = 6_000L
 private const val KEEP_MS = 20_000L
 
@@ -56,7 +57,7 @@ class ShellySource<T>(
     }
 }
 
-private fun <T> poll(source: ShellySource<T>): Flow<Reading<T>> = flow {
+private fun <T> poll(source: ShellySource<T>, everyMs: Long): Flow<Reading<T>> = flow {
     var last = Reading<T>()
     var lastMs = 0L
     emit(last)
@@ -70,20 +71,20 @@ private fun <T> poll(source: ShellySource<T>): Flow<Reading<T>> = flow {
             val keep = System.currentTimeMillis() - lastMs < KEEP_MS
             emit(if (keep) last.copy(error = e.message) else Reading(error = e.message))
         }
-        delay(if (last.viaCloud) CLOUD_POLL_MS else POLL_MS)
+        delay(if (last.viaCloud) CLOUD_POLL_MS else everyMs)
     }
 }
 
 fun liveStates(s: AppSettings): Flow<LiveState> {
     val cloud = s.cloud?.let { ShellyCloud(it) }
-    fun <T> source(config: ShellyConfig?, id: String?, local: suspend ShellyClient.() -> T, remote: suspend ShellyCloud.(String) -> T): Flow<Reading<T>?> {
+    fun <T> source(config: ShellyConfig?, id: String?, everyMs: Long, local: suspend ShellyClient.() -> T, remote: suspend ShellyCloud.(String) -> T): Flow<Reading<T>?> {
         val client = config?.let { ShellyClient(it) }
         val cloudId = id?.takeIf { it.isNotBlank() }
         if (client == null && cloudId == null) return flowOf(null)
-        return poll(ShellySource(client?.let { { it.local() } }, cloudId?.let { { cloud!!.remote(it) } }))
+        return poll(ShellySource(client?.let { { it.local() } }, cloudId?.let { { cloud!!.remote(it) } }), everyMs)
     }
-    val grid = source(s.meter, s.cloud?.meterId, { grid() }, { grid(it) })
-    val plug = source(s.plug, s.cloud?.plugId, { plug() }, { plug(it) })
+    val grid = source(s.meter, s.cloud?.meterId, GRID_POLL_MS, { grid() }, { grid(it) })
+    val plug = source(s.plug, s.cloud?.plugId, PLUG_POLL_MS, { plug() }, { plug(it) })
     val sunology = s.sunology?.let { c ->
         flow<SunologyState?> { emit(SunologyState()); SunologyClient(c).states().collect { emit(it) } }
     } ?: flowOf<SunologyState?>(null)

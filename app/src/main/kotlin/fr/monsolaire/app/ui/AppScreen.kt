@@ -62,7 +62,7 @@ fun AppScreen(model: MainViewModel) = SolarTheme {
 
     var gridFree by remember { mutableStateOf(GridFree()) }
     LaunchedEffect(live) { gridFree = gridFree.next(live.balance, live.timeMs) }
-    val background by animateColorAsState(if (gridFree.active) Palette.gridFree else Palette.background, tween(800), label = "fond")
+    val background by animateColorAsState(if (gridFree.active) Palette.gridFree else Palette.background, tween(if (gridFree.active) 600 else 200), label = "fond")
 
     Scaffold(
         containerColor = background,

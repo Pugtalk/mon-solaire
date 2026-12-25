@@ -52,7 +52,7 @@ class SunologyTest {
     private val midnight = java.time.Instant.parse("2026-06-10T23:00:00Z").toEpochMilli()
     private fun follow(now: Long, solar: Double?, grids: List<Double?>): List<GridFree> {
         var g = GridFree()
-        return grids.map { w -> g.next(LiveBalance(w, solar, null, null), now).also { g = it } }
+        return grids.mapIndexed { i, w -> g.next(LiveBalance(w, solar, null, null), now + i * 1_500L).also { g = it } }
     }
 
     @Test fun `jamais vert pendant un achat, meme faible`() {
@@ -61,12 +61,13 @@ class SunologyTest {
     }
 
     @Test fun `une injection superieure a la production est suspecte`() {
-        assertEquals(listOf(false, false, true), follow(midnight, 0.0, List(3) { -400.0 }).map { it.suspect })
+        assertEquals(false, follow(midnight, 0.0, List(7) { -400.0 }).last().suspect)
+        assertTrue(follow(midnight, 0.0, List(8) { -400.0 }).last().suspect)
         assertTrue(follow(midnight, null, List(5) { -400.0 }).none { it.active })
         assertTrue(follow(noon, 300.0, List(5) { -900.0 }).none { it.active })
         // Un léger écart entre les deux appareils reste normal.
         assertTrue(follow(noon, 500.0, List(3) { -530.0 }).last().run { active && !suspect })
-        assertFalse(follow(noon, 300.0, listOf(-900.0, -900.0, 100.0)).last().suspect)
+        assertFalse(follow(noon, 300.0, List(9) { -900.0 } + 100.0).last().suspect)
     }
 
     @Test fun `lever et coucher du soleil`() {

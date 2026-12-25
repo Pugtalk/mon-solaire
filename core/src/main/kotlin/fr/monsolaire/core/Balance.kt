@@ -73,11 +73,11 @@ data class GridFree(
     val active: Boolean = false,
     /** Le compteur annonce durablement plus d'injection que de production : mesure à vérifier. */
     val suspect: Boolean = false,
-    private val clear: Int = 0,
-    private val doubtful: Int = 0,
+    private val clearSinceMs: Long? = null,
+    private val doubtSinceMs: Long? = null,
 ) {
     /**
-     * Le moindre watt acheté désactive aussitôt. Il faut ensuite trois mesures sans achat pour
+     * Le moindre watt acheté désactive aussitôt. Il faut ensuite trois secondes sans achat pour
      * réactiver, ce qui évite de clignoter autour de zéro. Une mesure absente ou impossible
      * (injecter plus que la production, par exemple avec une pince à l'envers) n'active jamais.
      */
@@ -86,10 +86,17 @@ data class GridFree(
         val solar = b.solarW ?: if (isNightInFrance(nowMs)) 0.0 else null
         val possible = solar?.let { it + max(0.0, b.storageW ?: 0.0) }
         val impossible = possible != null && -grid > possible * 1.1 + 50
-        val doubt = if (impossible) doubtful + 1 else 0
-        val ok = if (grid < 0.5 && !impossible) clear + 1 else 0
-        return GridFree(ok >= STABLE, doubt >= STABLE, ok.coerceAtMost(STABLE), doubt.coerceAtMost(STABLE))
+        val clear = if (grid < 0.5 && !impossible) clearSinceMs ?: nowMs else null
+        val doubt = if (impossible) doubtSinceMs ?: nowMs else null
+        return GridFree(
+            active = clear != null && nowMs - clear >= CLEAR_MS,
+            suspect = doubt != null && nowMs - doubt >= DOUBT_MS,
+            clearSinceMs = clear, doubtSinceMs = doubt,
+        )
     }
 
-    private companion object { const val STABLE = 3 }
+    private companion object { 
+        const val CLEAR_MS = 3_000L
+        const val DOUBT_MS = 10_000L
+    }
 }
