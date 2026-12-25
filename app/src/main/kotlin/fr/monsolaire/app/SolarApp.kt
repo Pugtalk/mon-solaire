@@ -1,0 +1,39 @@
+package fr.monsolaire.app
+
+import android.app.Application
+import android.content.Context
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import java.util.concurrent.TimeUnit
+
+open class SolarApp : Application() {
+    val settings by lazy { SettingsStore(this) }
+    val repository by lazy { EnergyRepository(HistoryStore(this), settings) }
+
+    override fun onCreate() {
+        super.onCreate()
+        scheduleRecording()
+    }
+
+    protected open fun scheduleRecording() {
+        val work = PeriodicWorkRequestBuilder<RecordWorker>(15, TimeUnit.MINUTES)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .build()
+        WorkManager.getInstance(this).enqueueUniquePeriodicWork("record", ExistingPeriodicWorkPolicy.KEEP, work)
+    }
+}
+
+/** Relevé en arrière-plan, environ toutes les 15 minutes quand le téléphone est connecté. */
+class RecordWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val repository = (applicationContext as SolarApp).repository
+        repository.recordOnce()
+        repository.syncGrid()
+        return Result.success()
+    }
+}

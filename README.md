@@ -1,0 +1,34 @@
+# Mon Solaire
+
+Application Android (Kotlin, Jetpack Compose) qui suit une installation solaire domestique : consommation totale, production, énergie renvoyée au réseau, énergie achetée au réseau et batterie.
+
+## Appareils
+
+| Appareil | Rôle | Accès |
+|---|---|---|
+| Shelly Pro 3EM | Échanges avec le réseau, trois phases | API RPC locale, `http://<ip>/rpc/…` |
+| Shelly Outdoor Plug S | Production des kits branchés dessus | API RPC locale |
+| Les deux Shelly, hors de la maison | Les mêmes mesures en direct | [Cloud Control API v2](https://shelly-api-docs.shelly.cloud/cloud-control-api/communication-v2) |
+| Sunology STREAM Connect (facultatif) | Détail par panneau, batterie | WebSocket local `ws://<ip>:20199/ws`, d'après [l'intégration publiée par Sunology](https://github.com/sunology-tech/sunology-ha), en lecture seule |
+
+Consommation = production + réseau (+ décharge de la batterie). Le signe donné par la prise n'est pas utilisé.
+
+## Historique
+
+- Réseau : relu dans la mémoire du Pro 3EM par créneaux de 5 minutes (`EMData.GetNetEnergies`), phases additionnées. L'achat et le renvoi sont donc nets sur 5 minutes et peuvent différer légèrement du compteur Linky.
+- Production : différence du compteur cumulé de la prise, relevé chaque minute à l'écran et environ toutes les 15 minutes en arrière-plan. Elle commence au premier relevé après l'installation.
+- Tout reste dans le téléphone, dans une base SQLite.
+
+## Organisation
+
+- `core` : communication et calculs, Kotlin pur, sans dépendance à Android.
+- `app` : écrans, réglages, historique, relevés en arrière-plan.
+
+## Construire
+
+Android SDK 36 et JDK 17 ou plus récent.
+
+    ./gradlew :core:test :app:testDebugUnitTest
+    ./gradlew :app:assembleRelease
+
+Pour signer, créer `keystore.properties` à la racine avec `storeFile`, `storePassword` et `keyAlias`. Android n'accepte une mise à jour que si elle est signée avec la même clé.

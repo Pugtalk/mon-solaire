@@ -1,0 +1,84 @@
+package fr.monsolaire.app
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import fr.monsolaire.core.DayEnergy
+import fr.monsolaire.core.DeviceException
+import fr.monsolaire.core.ShellyClient
+import fr.monsolaire.core.ShellyCloud
+import fr.monsolaire.core.ShellyConfig
+import java.time.LocalDate
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class MainViewModel(app: Application) : AndroidViewModel(app) {
+    private val solar = app as SolarApp
+    private val repository = solar.repository
+    val settings: StateFlow<AppSettings> = solar.settings.settings
+
+    /** Message ponctuel affiché en bas d'écran. */
+    val message = MutableStateFlow<String?>(null)
+
+    private var lastRecordMs = 0L
+    private var lastSyncMs = 0L
+
+    // Le partage s'arrête quand l'écran n'est plus visible : aucun appel réseau en arrière-plan.
+    val live: StateFlow<LiveState> = settings
+        .flatMapLatest { if (it.demo) DemoData.live() else liveStates(it) }
+        .onEach(::keepHistory)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(3_000), LiveState())
+
+    /** Bilans des jours demandés, recalculés à chaque nouveau relevé. */
+    fun days(dates: List<LocalDate>): Flow<List<DayEnergy>> =
+        combine(settings, repository.changes) { s, _ -> s.demo }
+            .mapLatest { demo -> dates.map { repository.day(it, demo) } }
+
+    fun update(change: (AppSettings) -> AppSettings) {
+        solar.settings.update(change)
+        lastSyncMs = 0
+        lastRecordMs = 0
+    }
+
+    fun setPlug(on: Boolean) {
+        val s = settings.value
+        if (s.demo) { message.value = "Démo : aucune vraie prise n'est commandée"; return }
+        viewModelScope.launch {
+            try {
+                commandPlug(s, on)
+            } catch (e: DeviceException) {
+                message.value = "Commande non exécutée : ${e.message}"
+            }
+        }
+    }
+
+    /** Identifiant d'un Shelly joignable sur le Wi-Fi, pour préremplir l'accès à distance. */
+    suspend fun localId(config: ShellyConfig?): String? = try {
+        config?.let { ShellyCloud.cloudId(ShellyClient(it).info().id) }
+    } catch (_: DeviceException) {
+        null
+    }
+
+    private fun keepHistory(state: LiveState) {
+        val now = System.currentTimeMillis()
+        if (settings.value.demo) return
+        if (now - lastRecordMs > 60_000 && state.toSample(settings.value.plugRole) != null) {
+            lastRecordMs = now
+            viewModelScope.launch { repository.record(state) }
+        }
+        if (now - lastSyncMs > 300_000 && state.grid?.value != null && !state.grid.viaCloud) {
+            lastSyncMs = now
+            viewModelScope.launch { repository.syncGrid() }
+        }
+    }
+}
