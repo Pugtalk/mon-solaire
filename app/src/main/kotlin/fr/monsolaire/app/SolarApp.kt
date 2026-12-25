@@ -9,11 +9,15 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 open class SolarApp : Application() {
     val settings by lazy { SettingsStore(this) }
     val repository by lazy { EnergyRepository(HistoryStore(this), settings) }
+
+    val updater by lazy { Updater(File(cacheDir, "updates"), BuildConfig.VERSION_NAME, { updateUrl }) }
+    protected open val updateUrl get() = Updater.latestUrl(BuildConfig.UPDATE_REPO)
 
     override fun onCreate() {
         super.onCreate()

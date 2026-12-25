@@ -40,6 +40,7 @@ import org.robolectric.annotation.Config
 /** WorkManager n'est pas utile à l'écran : l'application de test ne planifie rien. */
 class TestSolarApp : SolarApp() {
     override fun scheduleRecording() = Unit
+    override val updateUrl get() = System.getProperty("test.updateUrl") ?: "http://127.0.0.1:1/latest"
 }
 
 /** Une classe par parcours : chacune démarre l'application dans un processus neuf (forkEvery). */
@@ -51,6 +52,7 @@ abstract class ScreenTest {
     protected val shelly = MockWebServer()
     protected var plugOn = true
     protected var gridW = -250.0
+    protected var plugW = -640.0
 
     @Before fun devices() {
         // La maison est animée en continu : le test avance l'horloge lui-même.
@@ -63,7 +65,7 @@ abstract class ScreenTest {
                         path.contains("Switch.Set") -> { plugOn = path.contains("on=true"); """{"was_on":true}""" }
                         path.contains("GetRecords") -> """{"data_blocks":[]}"""
                         else -> """{"em:0":{"a_act_power":-420.0,"a_voltage":233.0,"b_act_power":90.0,"c_act_power":80.0,"total_act_power":$gridW},
-                            "switch:0":{"output":$plugOn,"apower":-640.0,"voltage":233.0,"aenergy":{"total":12345.0}}}"""
+                            "switch:0":{"output":$plugOn,"apower":$plugW,"voltage":233.0,"aenergy":{"total":12345.0}}}"""
                     },
                 )
             }
@@ -144,11 +146,17 @@ class RealDevicesTest : ScreenTest() {
         waitFor("Éteinte")
         assertEquals(false, plugOn)
         // La maison rachète du courant : le message et le fond vert disparaissent.
-        gridW = 400.0
-        waitFor("Depuis le réseau 400", description = true)
+        gridW = 12.0
+        waitFor("Depuis le réseau 12", description = true)
         rule.mainClock.advanceTimeBy(1_500)
         rule.onNodeWithText("Tu n'achètes rien", substring = true).assertDoesNotExist()
         shot("achat")
+        // Prise coupée et compteur en injection : impossible, donc signalé et jamais vert.
+        plugW = 0.0
+        gridW = -400.0
+        waitFor("Mesure du réseau à vérifier")
+        rule.onNodeWithText("Tu n'achètes rien", substring = true).assertDoesNotExist()
+        shot("suspect")
     }
 }
 
@@ -183,6 +191,45 @@ class TariffScreenTest : ScreenTest() {
         rule.onNodeWithText("Rapport").performClick()
         waitFor("dont heures creuses")
         shot("rapport-hphc")
+    }
+}
+
+class UpdateTest : ScreenTest() {
+    @Test fun `bouton de mise a jour`() {
+        assertTrue(Updater.isNewer("1.10", "1.9") && Updater.isNewer("2", "1.9") && !Updater.isNewer("1.2", "1.2.0") && !Updater.isNewer("test", "1.0"))
+        val apk = ByteArray(300_000) { it.toByte() }
+        val sha = java.security.MessageDigest.getInstance("SHA-256").digest(apk).joinToString("") { "%02x".format(it) }
+        var announced = "0".repeat(64)
+        val github = MockWebServer()
+        github.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) =
+                if (request.path == "/latest") MockResponse().setBody(
+                    """{"tag_name":"v9.0","body":"Essai","assets":[{"name":"notes.txt","browser_download_url":"x"},
+                    {"name":"mon-solaire-9.0.apk","digest":"sha256:$announced","browser_download_url":"${github.url("/apk")}"}]}""",
+                ) else MockResponse().setBody(okio.Buffer().write(apk))
+        }
+        github.start()
+        System.setProperty("test.updateUrl", github.url("/latest").toString())
+        rule.onNodeWithText("Appareils").performClick()
+        waitFor("Rechercher une mise à jour")
+        rule.onNodeWithText("Rechercher une mise à jour").performClick()
+        waitFor("Version 9.0 disponible")
+        shot("mise-a-jour")
+        // Un fichier qui ne correspond pas à la publication est refusé et effacé.
+        rule.onNodeWithText("Télécharger la mise à jour").performClick()
+        waitFor("Fichier reçu incomplet")
+        assertEquals(0, File(app.cacheDir, "updates").listFiles()!!.size)
+        announced = sha
+        rule.onNodeWithText("Rechercher une mise à jour").performClick()
+        waitFor("Version 9.0 disponible")
+        rule.onNodeWithText("Télécharger la mise à jour").performClick()
+        waitFor("Version 9.0 prête")
+        rule.onNodeWithText("Installer").performClick()
+        waitFor("Version 9.0 prête")
+        val intent = org.robolectric.Shadows.shadowOf(app).nextStartedActivity
+        assertEquals("application/vnd.android.package-archive", intent.type)
+        assertEquals(apk.size, app.contentResolver.openInputStream(intent.data!!)!!.use { it.readBytes().size })
+        github.shutdown()
     }
 }
 

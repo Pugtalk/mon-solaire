@@ -20,6 +20,10 @@ Consommation = production + réseau (+ décharge de la batterie). Le signe donn�
 - Production : différence du compteur cumulé de la prise, relevé chaque minute à l'écran et environ toutes les 15 minutes en arrière-plan. Elle commence au premier relevé après l'installation.
 - Tout reste dans le téléphone, dans une base SQLite.
 
+## Mises à jour
+
+L’application cherche la dernière publication GitHub du dépôt indiqué par `updateRepo` dans `gradle.properties`. Pour publier : augmenter `versionCode` et `versionName`, construire l’APK signé, puis créer une publication `vX.Y` avec l’APK en pièce jointe. Le dépôt doit être public.
+
 ## Organisation
 
 - `core` : communication et calculs, Kotlin pur, sans dépendance à Android.

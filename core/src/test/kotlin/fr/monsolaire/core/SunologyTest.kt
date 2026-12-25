@@ -48,10 +48,25 @@ class SunologyTest {
         assertNull(computeBalance(null, null, PlugRole.APPLIANCE, s.copy(connected = false), 0).solarW)
     }
 
-    @Test fun `aucun achat au reseau, sans clignoter`() {
-        var free = false
-        val seen = listOf(200.0, 20.0, 5.0, 25.0, -300.0, 31.0, 20.0, 0.0, null, 20.0).map { w -> isGridFree(free, w).also { free = it } }
-        assertEquals(listOf(false, false, true, true, true, false, false, true, false, false), seen)
+    private val noon = java.time.Instant.parse("2026-06-10T12:00:00Z").toEpochMilli()
+    private val midnight = java.time.Instant.parse("2026-06-10T23:00:00Z").toEpochMilli()
+    private fun follow(now: Long, solar: Double?, grids: List<Double?>): List<GridFree> {
+        var g = GridFree()
+        return grids.map { w -> g.next(LiveBalance(w, solar, null, null), now).also { g = it } }
+    }
+
+    @Test fun `jamais vert pendant un achat, meme faible`() {
+        val seen = follow(noon, 600.0, listOf(-300.0, -300.0, -300.0, 5.0, -20.0, 0.0, 0.0, 28.0, null, -5.0)).map { it.active }
+        assertEquals(listOf(false, false, true, false, false, false, true, false, false, false), seen)
+    }
+
+    @Test fun `une injection superieure a la production est suspecte`() {
+        assertEquals(listOf(false, false, true), follow(midnight, 0.0, List(3) { -400.0 }).map { it.suspect })
+        assertTrue(follow(midnight, null, List(5) { -400.0 }).none { it.active })
+        assertTrue(follow(noon, 300.0, List(5) { -900.0 }).none { it.active })
+        // Un léger écart entre les deux appareils reste normal.
+        assertTrue(follow(noon, 500.0, List(3) { -530.0 }).last().run { active && !suspect })
+        assertFalse(follow(noon, 300.0, listOf(-900.0, -900.0, 100.0)).last().suspect)
     }
 
     @Test fun `lever et coucher du soleil`() {

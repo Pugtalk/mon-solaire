@@ -68,8 +68,28 @@ fun isNightInFrance(nowMs: Long): Boolean {
     return Math.toDegrees(elevation) < -1
 }
 
-/**
- * Vrai tant que la maison n'achète rien au réseau. L'écart entre les deux seuils évite que
- * l'affichage clignote autour de zéro ; une mesure absente ne compte jamais comme « rien acheté ».
- */
-fun isGridFree(before: Boolean, gridW: Double?): Boolean = gridW != null && gridW <= if (before) 30.0 else 10.0
+/** Indique si la maison n'achète rien au réseau, au fil des mesures. */
+data class GridFree(
+    val active: Boolean = false,
+    /** Le compteur annonce durablement plus d'injection que de production : mesure à vérifier. */
+    val suspect: Boolean = false,
+    private val clear: Int = 0,
+    private val doubtful: Int = 0,
+) {
+    /**
+     * Le moindre watt acheté désactive aussitôt. Il faut ensuite trois mesures sans achat pour
+     * réactiver, ce qui évite de clignoter autour de zéro. Une mesure absente ou impossible
+     * (injecter plus que la production, par exemple avec une pince à l'envers) n'active jamais.
+     */
+    fun next(b: LiveBalance, nowMs: Long): GridFree {
+        val grid = b.gridW ?: return GridFree()
+        val solar = b.solarW ?: if (isNightInFrance(nowMs)) 0.0 else null
+        val possible = solar?.let { it + max(0.0, b.storageW ?: 0.0) }
+        val impossible = possible != null && -grid > possible * 1.1 + 50
+        val doubt = if (impossible) doubtful + 1 else 0
+        val ok = if (grid < 0.5 && !impossible) clear + 1 else 0
+        return GridFree(ok >= STABLE, doubt >= STABLE, ok.coerceAtMost(STABLE), doubt.coerceAtMost(STABLE))
+    }
+
+    private companion object { const val STABLE = 3 }
+}

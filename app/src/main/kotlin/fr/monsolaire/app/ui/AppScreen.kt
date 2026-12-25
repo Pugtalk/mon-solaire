@@ -38,7 +38,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.monsolaire.app.MainViewModel
 import fr.monsolaire.app.R
 import fr.monsolaire.core.DayEnergy
-import fr.monsolaire.core.isGridFree
+import fr.monsolaire.core.GridFree
 import java.time.LocalDate
 
 private enum class Tab(val label: String, val icon: Int) {
@@ -49,6 +49,7 @@ private enum class Tab(val label: String, val icon: Int) {
 fun AppScreen(model: MainViewModel) = SolarTheme {
     val settings by model.settings.collectAsStateWithLifecycle()
     val live by model.live.collectAsStateWithLifecycle()
+    val update by model.update.collectAsStateWithLifecycle()
     val message by model.message.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
     val snackbar = remember { SnackbarHostState() }
@@ -59,9 +60,9 @@ fun AppScreen(model: MainViewModel) = SolarTheme {
     var day by remember(today, settings.demo) { mutableStateOf<DayEnergy?>(null) }
     LaunchedEffect(today, settings.demo) { model.days(listOf(today)).collect { day = it.first() } }
 
-    var gridFree by remember { mutableStateOf(false) }
-    LaunchedEffect(live) { gridFree = isGridFree(gridFree, live.balance.gridW) }
-    val background by animateColorAsState(if (gridFree) Palette.gridFree else Palette.background, tween(800), label = "fond")
+    var gridFree by remember { mutableStateOf(GridFree()) }
+    LaunchedEffect(live) { gridFree = gridFree.next(live.balance, live.timeMs) }
+    val background by animateColorAsState(if (gridFree.active) Palette.gridFree else Palette.background, tween(800), label = "fond")
 
     Scaffold(
         containerColor = background,
@@ -89,6 +90,7 @@ fun AppScreen(model: MainViewModel) = SolarTheme {
                         Text("Démo : données fictives", Modifier.weight(1f), fontSize = 14.sp)
                         TextButton({ model.update { it.copy(demo = false) } }) { Text("Quitter") }
                     }
+                    if (tab == Tab.DEVICES || update.wantsAttention) UpdateCard(update, model::checkUpdate, model::downloadUpdate, model::installUpdate)
                     when (tab) {
                         Tab.HOME -> HomeScreen(settings, live, day, gridFree, model::setPlug, { tab = Tab.DEVICES }, { model.update { it.copy(demo = true) } })
                         Tab.REPORT -> ReportScreen(settings, today, model::days)

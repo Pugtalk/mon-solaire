@@ -30,6 +30,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Message ponctuel affiché en bas d'écran. */
     val message = MutableStateFlow<String?>(null)
 
+    private val updater = solar.updater
+    val update: StateFlow<UpdateState> = updater.state
+
+    init {
+        // Une seule vérification discrète par ouverture de l'application.
+        viewModelScope.launch { updater.check(quiet = true) }
+    }
+
+    fun checkUpdate() { viewModelScope.launch { updater.check() } }
+
+    fun downloadUpdate(release: Release) { viewModelScope.launch { updater.download(release) } }
+
+    fun installUpdate(file: java.io.File) {
+        try {
+            Updater.install(solar, file)
+        } catch (_: android.content.ActivityNotFoundException) {
+            message.value = "Ce téléphone n'a pas pu ouvrir l'installation"
+        }
+    }
+
     private var lastRecordMs = 0L
     private var lastSyncMs = 0L
 

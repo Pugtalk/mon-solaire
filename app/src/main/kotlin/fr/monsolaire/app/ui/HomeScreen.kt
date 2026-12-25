@@ -37,6 +37,7 @@ import fr.monsolaire.app.AppSettings
 import fr.monsolaire.app.LiveState
 import fr.monsolaire.core.Contract
 import fr.monsolaire.core.DayEnergy
+import fr.monsolaire.core.GridFree
 import fr.monsolaire.core.GridReading
 import fr.monsolaire.core.PlugRole
 import fr.monsolaire.core.SunologyKind
@@ -50,7 +51,7 @@ fun HomeScreen(
     settings: AppSettings,
     live: LiveState,
     today: DayEnergy?,
-    gridFree: Boolean,
+    gridFree: GridFree,
     onPlug: (Boolean) -> Unit,
     onConfigure: () -> Unit,
     onDemo: () -> Unit,
@@ -60,7 +61,15 @@ fun HomeScreen(
         return
     }
     HouseView(live.balance)
-    if (gridFree) Text("Tu n'achètes rien au réseau en ce moment", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+    if (gridFree.active) Text("Tu n'achètes rien au réseau en ce moment", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+    if (gridFree.suspect) Card {
+        Title("Mesure du réseau à vérifier")
+        Note(
+            "Le Pro 3EM annonce plus d'électricité renvoyée au réseau que la production mesurée par la prise. " +
+                "Une pince est peut-être à l'envers, ou une partie des panneaux n'est pas branchée sur cette prise. " +
+                "Les achats et la consommation affichés peuvent donc être faux.",
+        )
+    }
     Status(live)
     Text("Aujourd'hui", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
     if (settings.tariff.contract == Contract.PEAK_OFFPEAK) {
