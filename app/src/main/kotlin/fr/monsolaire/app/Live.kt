@@ -1,6 +1,8 @@
 package fr.monsolaire.app
 
 import fr.monsolaire.core.DeviceException
+import fr.monsolaire.core.DeyeClient
+import fr.monsolaire.core.DeyeReading
 import fr.monsolaire.core.GridReading
 import fr.monsolaire.core.LiveBalance
 import fr.monsolaire.core.PlugReading
@@ -28,12 +30,22 @@ data class LiveState(
     val sunology: SunologyState? = null,
     val balance: LiveBalance = LiveBalance(null, null, null, null),
     val timeMs: Long = 0,
+    val deye: Reading<DeyeReading>? = null,
 )
+
+/** Vrai quand chaque appareil configuré a répondu ou échoué. */
+val LiveState.settled: Boolean get() {
+    fun done(r: Reading<*>?) = r == null || r.value != null || r.error != null
+    val hub = sunology.let { it == null || it.error != null || (it.connected && it.devices.isNotEmpty() && !balance.solarPartial) }
+    return done(grid) && done(plug) && done(deye) && hub
+}
 
 private const val GRID_POLL_MS = 1_000L
 private const val PLUG_POLL_MS = 2_000L
+private const val DEYE_POLL_MS = 30_000L
 private const val CLOUD_POLL_MS = 6_000L
 private const val KEEP_MS = 20_000L
+private const val DEYE_KEEP_MS = 5 * 60_000L
 
 /** Lit un Shelly sur le Wi-Fi de la maison et, s'il est injoignable, par le compte Shelly. */
 class ShellySource<T>(
@@ -57,7 +69,7 @@ class ShellySource<T>(
     }
 }
 
-private fun <T> poll(source: ShellySource<T>, everyMs: Long): Flow<Reading<T>> = flow {
+private fun <T> poll(source: ShellySource<T>, everyMs: Long, keepMs: Long = KEEP_MS): Flow<Reading<T>> = flow {
     var last = Reading<T>()
     var lastMs = 0L
     emit(last)
@@ -68,7 +80,7 @@ private fun <T> poll(source: ShellySource<T>, everyMs: Long): Flow<Reading<T>> =
             emit(last)
         } catch (e: DeviceException) {
             // Au-delà de quelques secondes, une ancienne mesure ne doit plus passer pour du direct.
-            val keep = System.currentTimeMillis() - lastMs < KEEP_MS
+            val keep = System.currentTimeMillis() - lastMs < keepMs
             emit(if (keep) last.copy(error = e.message) else Reading(error = e.message))
         }
         delay(if (last.viaCloud) CLOUD_POLL_MS else everyMs)
@@ -88,11 +100,13 @@ fun liveStates(s: AppSettings): Flow<LiveState> {
     val sunology = s.sunology?.let { c ->
         flow<SunologyState?> { emit(SunologyState()); SunologyClient(c).states().collect { emit(it) } }
     } ?: flowOf<SunologyState?>(null)
+    val deye: Flow<Reading<DeyeReading>?> = s.deye?.let { DeyeClient(it) }
+        ?.let { poll(ShellySource(it::read, null), DEYE_POLL_MS, DEYE_KEEP_MS) } ?: flowOf(null)
     // Recalcule aussi sans nouveau message, pour que les mesures vieillissent.
     val tick = flow { while (true) { emit(Unit); delay(30_000) } }
-    return combine(grid, plug, sunology, tick) { g, p, u, _ ->
+    return combine(grid, plug, sunology, deye, tick) { g, p, u, d, _ ->
         val now = System.currentTimeMillis()
-        LiveState(g, p, u, computeBalance(g?.value, p?.value, s.plugRole, u, now), now)
+        LiveState(g, p, u, computeBalance(g?.value, p?.value, s.plugRole, u, now, s.deye != null, d?.value), now, d)
     }
 }
 
@@ -114,7 +128,7 @@ fun LiveState.toSample(role: PlugRole): Sample? {
         gridW = b.gridW,
         // Une somme incomplète fausserait le bilan de la journée.
         solarW = b.solarW.takeUnless { b.solarPartial },
-        solarCounterWh = plug?.value?.energyWh.takeIf { role == PlugRole.SOLAR },
+        solarCounterWh = if (deye != null) deye.value?.energyWh else plug?.value?.energyWh.takeIf { role == PlugRole.SOLAR },
         storageW = b.storageW,
     )
     return sample.takeIf { it.gridW != null || it.solarW != null || it.solarCounterWh != null }

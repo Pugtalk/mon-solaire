@@ -20,6 +20,14 @@ Consommation = production + réseau (+ décharge de la batterie). Le signe donn�
 - Production : différence du compteur cumulé de la prise, relevé chaque minute à l'écran et environ toutes les 15 minutes en arrière-plan. Elle commence au premier relevé après l'installation.
 - Tout reste dans le téléphone, dans une base SQLite.
 
+## Onduleur Deye
+
+Sans prise Shelly, la production peut être lue sur la page locale `status.html` d'un micro-onduleur Deye, à la maison seulement.
+
+## Famille
+
+Chaque maison peut créer un code. Son téléphone dépose alors un relevé chiffré (AES-256-GCM) sur ntfy.sh, au plus toutes les 5 minutes application ouverte et environ toutes les 15 minutes sinon. Celui qui a le code voit la maison avec ses valeurs, sans pouvoir rien commander.
+
 ## Export CSV
 
 Le bas du rapport propose d’enregistrer ou de partager la période affichée : une ligne par heure pour un jour, une ligne par jour sinon. Séparateur point-virgule et virgule décimale.

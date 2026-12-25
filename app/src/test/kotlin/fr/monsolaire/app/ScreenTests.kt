@@ -42,6 +42,7 @@ import org.robolectric.annotation.Config
 /** WorkManager n'est pas utile à l'écran : l'application de test ne planifie rien. */
 class TestSolarApp : SolarApp() {
     override fun scheduleRecording() = Unit
+    override val shareServer get() = System.getProperty("test.shareServer") ?: "http://127.0.0.1:1"
     override val updateUrl get() = System.getProperty("test.updateUrl") ?: "http://127.0.0.1:1/latest"
 }
 
@@ -274,6 +275,69 @@ class CsvTest : ScreenTest() {
         rule.onNodeWithText("Enregistrer").performSemanticsAction(SemanticsActions.OnClick)
         waitFor("Une ligne par jour")
         assertEquals("android.intent.action.CREATE_DOCUMENT", org.robolectric.Shadows.shadowOf(rule.activity).nextStartedActivity.action)
+    }
+}
+
+class FamilyTest : ScreenTest() {
+    @Test fun `deux maisons partagent leurs releves`() {
+        val relay = MockWebServer()
+        val messages = java.util.concurrent.CopyOnWriteArrayList<Pair<String, String>>()
+        relay.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val topic = request.requestUrl!!.pathSegments[0]
+                if (request.method == "POST") { messages += topic to request.body.readUtf8(); return MockResponse().setBody("{}") }
+                return MockResponse().setBody(messages.filter { it.first == topic }.joinToString("\n") { """{"event":"message","message":"${it.second}"}""" })
+            }
+        }
+        relay.start()
+        System.setProperty("test.shareServer", relay.url("/").toString())
+
+        rule.onNodeWithText("Famille").performClick()
+        waitFor("Voir une autre maison")
+        rule.onNodeWithText("Créer mon code").performClick()
+        waitFor("Envoyer mon code")
+        shot("famille-code")
+
+        // Cette maison envoie ses propres relevés, lisibles avec son code seulement.
+        val host = "127.0.0.1:${shelly.port}"
+        app.settings.update { it.copy(meter = ShellyConfig(host), plug = ShellyConfig(host), shareName = "Ma maison") }
+        rule.waitUntil(15_000) { rule.mainClock.advanceTimeBy(100); org.robolectric.shadows.ShadowLooper.idleMainLooper(); messages.isNotEmpty() }
+        val mine = fr.monsolaire.core.ShareCode.parse(app.settings.settings.value.shareCode!!)!!
+        val sent = mine.decrypt(messages.first().second)!!
+        assertEquals("Ma maison", sent.name)
+        assertEquals(-250.0, sent.gridW!!, 0.0)
+        assertEquals(640.0, sent.solarW!!, 0.0)
+
+        // L'autre maison a déposé les siens.
+        val other = fr.monsolaire.core.ShareCode.create()
+        messages += other.topic to other.encrypt(fr.monsolaire.core.SharedHome("Chez Papa", System.currentTimeMillis() - 12 * 60_000, 180.0, 420.0, null))
+        app.settings.update { it.copy(familyCode = other.text) }
+        waitFor("Chez Papa")
+        waitFor("il y a 12 min")
+        rule.onNodeWithContentDescription("consommation 600", substring = true).assertExists()
+        shot("famille-autre")
+        rule.onNodeWithText("Ne plus suivre cette maison").performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("Voir une autre maison")
+        assertNull(app.family.state.value.home)
+        relay.shutdown()
+    }
+}
+
+class DeyeScreenTest : ScreenTest() {
+    @Test fun `production lue sur l'onduleur`() {
+        val inverter = MockWebServer()
+        inverter.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) =
+                MockResponse().setBody("""var webdata_now_p = "380"; var webdata_today_e = "1.2"; var webdata_total_e = "845.3";""")
+        }
+        inverter.start()
+        gridW = 120.0
+        app.settings.update { it.copy(meter = ShellyConfig("127.0.0.1:${shelly.port}"), deye = fr.monsolaire.core.DeyeConfig("127.0.0.1:${inverter.port}")) }
+        waitFor("consommation 500", description = true)
+        rule.onNodeWithText("Appareils").performClick()
+        waitFor("Micro-onduleur Deye")
+        shot("appareils-deye")
+        inverter.shutdown()
     }
 }
 

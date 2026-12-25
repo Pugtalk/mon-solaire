@@ -11,7 +11,7 @@ import kotlin.math.sin
 
 enum class PlugRole { SOLAR, APPLIANCE }
 
-enum class SolarSource { PLUG, SUNOLOGY }
+enum class SolarSource { PLUG, SUNOLOGY, DEYE }
 
 /** Bilan instantané. Une valeur inconnue reste null au lieu d'être affichée à zéro. */
 data class LiveBalance(
@@ -36,10 +36,17 @@ fun computeBalance(
     plugRole: PlugRole,
     sunology: SunologyState?,
     nowMs: Long,
+    hasDeye: Boolean = false,
+    deye: DeyeReading? = null,
 ): LiveBalance {
     val storage = sunology?.takeIf { it.connected }?.batteries
         ?.filter { it.isFresh(nowMs) }?.mapNotNull { it.batteryW }?.takeIf { it.isNotEmpty() }?.sum()
 
+    if (hasDeye) {
+        // L'onduleur s'éteint la nuit : son silence vaut alors 0 W, mais reste inconnu le jour.
+        val power = deye?.powerW ?: if (isNightInFrance(nowMs)) 0.0 else null
+        return LiveBalance(grid?.totalW, power, storage, SolarSource.DEYE)
+    }
     if (plugRole == PlugRole.SOLAR && plug != null) {
         // Selon le sens de branchement, une production peut être mesurée négative.
         return LiveBalance(grid?.totalW, abs(plug.powerW), storage, SolarSource.PLUG)
@@ -83,7 +90,12 @@ data class GridFree(
      */
     fun next(b: LiveBalance, nowMs: Long): GridFree {
         val grid = b.gridW ?: return GridFree()
-        val solar = b.solarW ?: if (isNightInFrance(nowMs)) 0.0 else null
+        val solar = when {
+            isNightInFrance(nowMs) -> b.solarW ?: 0.0
+            // L'onduleur a jusqu'à 5 minutes de retard sur le compteur : les comparer tromperait.
+            b.solarSource == SolarSource.DEYE -> null
+            else -> b.solarW
+        }
         val possible = solar?.let { it + max(0.0, b.storageW ?: 0.0) }
         val impossible = possible != null && -grid > possible * 1.1 + 50
         val clear = if (grid < 0.5 && !impossible) clearSinceMs ?: nowMs else null
@@ -95,7 +107,7 @@ data class GridFree(
         )
     }
 
-    private companion object { 
+    private companion object {
         const val CLEAR_MS = 3_000L
         const val DOUBT_MS = 10_000L
     }

@@ -41,7 +41,7 @@ class EnergyRepository(private val store: HistoryStore, private val settings: Se
         } ?: run {
             val from = date.atStartOfDay(zone).toInstant().toEpochMilli()
             val to = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-            computeDay(date, zone, now, store.samples(from, to), store.slots(from, to))
+            computeDay(date, zone, now, store.samples(from, to), store.slots(from, to), settings.settings.value.deye != null)
                 .also { synchronized(cache) { cache[date] = it } }
         }
     }
@@ -56,20 +56,18 @@ class EnergyRepository(private val store: HistoryStore, private val settings: Se
     }
 
     /** Un relevé isolé, en attendant que chaque appareil configuré ait répondu ou échoué. */
-    suspend fun recordOnce() {
+    suspend fun recordOnce(): LiveState? {
         val s = settings.settings.value
-        if (s.demo || !s.configured) return
+        if (s.demo || !s.configured) return null
         var last: LiveState? = null
         withTimeoutOrNull(45_000) {
             liveStates(s).first { state ->
                 last = state
-                val grid = state.grid == null || state.grid.value != null || state.grid.error != null
-                val plug = state.plug == null || state.plug.value != null || state.plug.error != null
-                val hub = state.sunology.let { it == null || it.error != null || (it.connected && it.devices.isNotEmpty() && !state.balance.solarPartial) }
-                grid && plug && hub
+                state.settled
             }
         }
         last?.let { record(it) }
+        return last
     }
 
     /** Copie dans le téléphone ce que le Pro 3EM a enregistré depuis la dernière fois. */

@@ -41,6 +41,7 @@ import fr.monsolaire.app.SUNOLOGY_SERVICE
 import fr.monsolaire.app.discover
 import fr.monsolaire.core.CloudConfig
 import fr.monsolaire.core.Contract
+import fr.monsolaire.core.DeyeConfig
 import fr.monsolaire.core.PlugRole
 import fr.monsolaire.core.ShellyClient
 import fr.monsolaire.core.ShellyCloud
@@ -48,8 +49,9 @@ import fr.monsolaire.core.ShellyConfig
 import fr.monsolaire.core.SunologyConfig
 import fr.monsolaire.core.Tariff
 import fr.monsolaire.core.TimeRange
+import fr.monsolaire.core.isNightInFrance
 
-private enum class Edit { METER, PLUG, SUNOLOGY, CLOUD, PRICE }
+private enum class Edit { METER, PLUG, DEYE, SUNOLOGY, CLOUD, PRICE }
 
 @Composable
 fun DevicesScreen(
@@ -67,6 +69,12 @@ fun DevicesScreen(
         RoleRow("Toute ma production solaire", settings.plugRole == PlugRole.SOLAR) { update { it.copy(plugRole = PlugRole.SOLAR) } }
         RoleRow("Un autre appareil", settings.plugRole == PlugRole.APPLIANCE) { update { it.copy(plugRole = PlugRole.APPLIANCE) } }
     }
+    Device(
+        "Micro-onduleur Deye", settings.deye?.host,
+        if (settings.deye == null) "Facultatif : production lue sur le Wi-Fi, si tu n'as pas de prise Shelly"
+        else status(true, live.deye?.value != null, live.deye?.error?.let { if (isNightInFrance(live.timeMs)) "Éteint la nuit" else it }, false),
+        action(settings.deye),
+    ) { edit = Edit.DEYE }
     Device(
         "Accès hors de la maison", settings.cloud?.server,
         if (settings.cloud == null) "Facultatif : suis ton installation partout avec ton compte Shelly" else "Utilisé quand le Wi-Fi de la maison est hors de portée",
@@ -106,6 +114,7 @@ fun DevicesScreen(
     when (edit) {
         Edit.METER -> ShellyDialog("Compteur Pro 3EM", settings.meter, "3em", close) { c -> update { it.copy(meter = c, demo = false) } }
         Edit.PLUG -> ShellyDialog("Prise extérieure", settings.plug, "plug", close) { c -> update { it.copy(plug = c, demo = false) } }
+        Edit.DEYE -> DeyeDialog(settings.deye, close) { c -> update { it.copy(deye = c, demo = false) } }
         Edit.SUNOLOGY -> SunologyDialog(settings.sunology, close) { c -> update { it.copy(sunology = c, demo = false) } }
         Edit.CLOUD -> CloudDialog(settings, localId, close) { c -> update { it.copy(cloud = c, demo = false) } }
         Edit.PRICE, null -> Unit
@@ -198,6 +207,19 @@ private fun ShellyDialog(title: String, old: ShellyConfig?, hint: String, close:
         Found(SHELLY_SERVICE, { d -> d.name.contains(hint, true) || !d.name.startsWith("shelly", true) || (hint == "plug" && d.name.contains("outdoor", true)) }) { host = it.host }
         Field("Adresse IP", host, { host = it })
         Field("Mot de passe Shelly, si tu en as mis un", password, { password = it }, secret = true)
+    }
+}
+
+@Composable
+private fun DeyeDialog(old: DeyeConfig?, close: () -> Unit, save: (DeyeConfig?) -> Unit) {
+    var host by remember { mutableStateOf(old?.host.orEmpty()) }
+    var user by remember { mutableStateOf(old?.user ?: "admin") }
+    var password by remember { mutableStateOf(old?.password ?: "admin") }
+    Form("Micro-onduleur Deye", ShellyClient.parseHost(host) != null, close, { save(DeyeConfig(host.trim(), user.trim(), password)) }, old?.let { { save(null) } }) {
+        Note("Son adresse IP est dans la liste des appareils de ta box. L'onduleur actualise sa production toutes les 5 minutes environ.")
+        Field("Adresse IP", host, { host = it })
+        Field("Identifiant", user, { user = it })
+        Field("Mot de passe", password, { password = it }, secret = true)
     }
 }
 

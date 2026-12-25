@@ -42,13 +42,15 @@ import fr.monsolaire.core.GridFree
 import java.time.LocalDate
 
 private enum class Tab(val label: String, val icon: Int) {
-    HOME("Maison", R.drawable.ic_home), REPORT("Rapport", R.drawable.ic_chart), DEVICES("Appareils", R.drawable.ic_plug)
+    HOME("Maison", R.drawable.ic_home), REPORT("Rapport", R.drawable.ic_chart),
+    FAMILY("Famille", R.drawable.ic_people), DEVICES("Appareils", R.drawable.ic_plug)
 }
 
 @Composable
 fun AppScreen(model: MainViewModel) = SolarTheme {
     val settings by model.settings.collectAsStateWithLifecycle()
     val live by model.live.collectAsStateWithLifecycle()
+    val family by model.familyState.collectAsStateWithLifecycle()
     val update by model.update.collectAsStateWithLifecycle()
     val message by model.message.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
@@ -62,7 +64,9 @@ fun AppScreen(model: MainViewModel) = SolarTheme {
 
     var gridFree by remember { mutableStateOf(GridFree()) }
     LaunchedEffect(live) { gridFree = gridFree.next(live.balance, live.timeMs) }
-    val background by animateColorAsState(if (gridFree.active) Palette.gridFree else Palette.background, tween(if (gridFree.active) 600 else 200), label = "fond")
+    // Le fond parle de cette maison, pas de celle affichée dans l'onglet Famille.
+    val green = gridFree.active && tab != Tab.FAMILY
+    val background by animateColorAsState(if (green) Palette.gridFree else Palette.background, tween(if (green) 600 else 200), label = "fond")
 
     Scaffold(
         containerColor = background,
@@ -94,6 +98,7 @@ fun AppScreen(model: MainViewModel) = SolarTheme {
                     when (tab) {
                         Tab.HOME -> HomeScreen(settings, live, day, gridFree, model::setPlug, { tab = Tab.DEVICES }, { model.update { it.copy(demo = true) } })
                         Tab.REPORT -> ReportScreen(settings, today, model::days)
+                        Tab.FAMILY -> FamilyScreen(settings, family, model::refreshFamily, model::follow, model::update)
                         Tab.DEVICES -> DevicesScreen(settings, live, model::localId, model::update)
                     }
                 }

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.core.content.edit
 import fr.monsolaire.core.CloudConfig
 import fr.monsolaire.core.Contract
+import fr.monsolaire.core.DeyeConfig
 import fr.monsolaire.core.PlugRole
 import fr.monsolaire.core.ShellyConfig
 import fr.monsolaire.core.SunologyConfig
@@ -16,14 +17,20 @@ data class AppSettings(
     val meter: ShellyConfig? = null,
     val plug: ShellyConfig? = null,
     val plugRole: PlugRole = PlugRole.SOLAR,
+    val deye: DeyeConfig? = null,
     val sunology: SunologyConfig? = null,
     val cloud: CloudConfig? = null,
     val tariff: Tariff = Tariff(),
+    /** Code de cette maison, quand elle est partagée. */
+    val shareCode: String? = null,
+    val shareName: String = "",
+    /** Code reçu de l'autre maison, pour la suivre. */
+    val familyCode: String? = null,
     val demo: Boolean = false,
 ) {
     val hasMeter get() = meter != null || !cloud?.meterId.isNullOrBlank()
     val hasPlug get() = plug != null || !cloud?.plugId.isNullOrBlank()
-    val configured get() = hasMeter || hasPlug || sunology != null
+    val configured get() = hasMeter || hasPlug || sunology != null || deye != null
 }
 
 class SettingsStore(context: Context) {
@@ -37,6 +44,9 @@ class SettingsStore(context: Context) {
             shelly("meter", s.meter)
             shelly("plug", s.plug)
             putString("plugRole", s.plugRole.name)
+            putString("deyeHost", s.deye?.host)
+            putString("deyeUser", s.deye?.user)
+            putString("deyePassword", s.deye?.password)
             putString("sunologyHost", s.sunology?.host)
             putInt("sunologyPort", s.sunology?.port ?: SunologyConfig.DEFAULT_PORT)
             putString("cloudServer", s.cloud?.server)
@@ -50,6 +60,9 @@ class SettingsStore(context: Context) {
             putString("peakPrice", s.tariff.peak.toString())
             putString("offPeakPrice", s.tariff.offPeak.toString())
             putString("offPeakRanges", s.tariff.offPeakRanges.joinToString(","))
+            putString("shareCode", s.shareCode)
+            putString("shareName", s.shareName)
+            putString("familyCode", s.familyCode)
             putBoolean("demo", s.demo)
         }
         state.value = s
@@ -71,6 +84,9 @@ class SettingsStore(context: Context) {
             meter = shelly("meter"),
             plug = shelly("plug"),
             plugRole = PlugRole.entries.firstOrNull { it.name == prefs.getString("plugRole", null) } ?: d.plugRole,
+            deye = prefs.getString("deyeHost", null)?.let {
+                DeyeConfig(it, prefs.getString("deyeUser", null).orEmpty(), prefs.getString("deyePassword", null).orEmpty())
+            },
             sunology = prefs.getString("sunologyHost", null)
                 ?.let { SunologyConfig(it, prefs.getInt("sunologyPort", SunologyConfig.DEFAULT_PORT)) },
             cloud = prefs.getString("cloudServer", null)?.let {
@@ -88,6 +104,9 @@ class SettingsStore(context: Context) {
                     ?.takeIf { it.isNotEmpty() } ?: d.tariff.offPeakRanges,
                 sell = number("sellPrice", d.tariff.sell),
             ),
+            shareCode = prefs.getString("shareCode", null),
+            shareName = prefs.getString("shareName", null).orEmpty(),
+            familyCode = prefs.getString("familyCode", null),
             demo = prefs.getBoolean("demo", false),
         )
     }

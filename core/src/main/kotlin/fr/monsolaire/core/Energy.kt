@@ -60,6 +60,7 @@ data class DayEnergy(
 
 private const val SLOT_MS = ShellyClient.SLOT_SEC * 1000
 private const val MAX_POWER_GAP_MS = 35 * 60_000L
+private const val MAX_SOLAR_W = 36_000.0
 private const val LONG_GAP_MS = 60 * 60_000L
 
 /**
@@ -69,9 +70,11 @@ private const val LONG_GAP_MS = 60 * 60_000L
  * Production : la différence du compteur de la prise est exacte même après une absence ;
  * à défaut, la puissance est intégrée entre deux relevés assez proches.
  *
+ * [coarseCounter] : compteur trop arrondi pour la courbe, utilisé seulement pour les absences.
+ *
  * [samples] doit être trié, et peut déborder du jour pour en raccorder les bords.
  */
-fun computeDay(date: LocalDate, zone: ZoneId, nowMs: Long, samples: List<Sample>, gridSlots: List<GridSlot>): DayEnergy {
+fun computeDay(date: LocalDate, zone: ZoneId, nowMs: Long, samples: List<Sample>, gridSlots: List<GridSlot>, coarseCounter: Boolean = false): DayEnergy {
     val start = date.atStartOfDay(zone).toInstant().toEpochMilli()
     val end = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
     val count = ((end - start) / SLOT_MS).toInt()
@@ -84,7 +87,10 @@ fun computeDay(date: LocalDate, zone: ZoneId, nowMs: Long, samples: List<Sample>
         val gap = b.timeMs - a.timeMs
         if (gap <= 0) return@zipWithNext
         val counterDelta = if (a.solarCounterWh != null && b.solarCounterWh != null) b.solarCounterWh - a.solarCounterWh else null
-        if (counterDelta != null && counterDelta >= 0) {
+        val usePower = coarseCounter && gap <= MAX_POWER_GAP_MS && a.solarW != null && b.solarW != null
+        // Un saut impossible vient d'un changement d'appareil, pas des panneaux.
+        val possible = counterDelta != null && counterDelta in 0.0..(MAX_SOLAR_W * gap / 3_600_000 + 100)
+        if (possible && counterDelta != null && !usePower) {
             val long = gap > LONG_GAP_MS
             if (long && counterDelta > 0 && b.timeMs > start && a.timeMs < end) estimated = true
             production.add(a.timeMs, b.timeMs, counterDelta) { if (long) daylight(it, zone) else 1.0 }

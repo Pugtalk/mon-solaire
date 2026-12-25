@@ -1,0 +1,101 @@
+package fr.monsolaire.app.ui
+
+import android.content.Intent
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import fr.monsolaire.app.AppSettings
+import fr.monsolaire.app.FamilyState
+import fr.monsolaire.core.LiveBalance
+import fr.monsolaire.core.ShareCode
+import fr.monsolaire.core.SharedHome
+import kotlinx.coroutines.delay
+
+private const val FRESH_MS = 45 * 60_000L
+
+@Composable
+fun FamilyScreen(
+    settings: AppSettings,
+    state: FamilyState,
+    refresh: suspend () -> Unit,
+    follow: (String?) -> Unit,
+    update: ((AppSettings) -> AppSettings) -> Unit,
+) {
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    if (settings.familyCode != null) {
+        LaunchedEffect(settings.familyCode) { while (true) { refresh(); now = System.currentTimeMillis(); delay(60_000) } }
+        val home = state.home
+        if (home != null) OtherHome(home, now)
+        else Card { Title("En attente du premier relevé"); Note("L'autre téléphone envoie un relevé environ toutes les 15 minutes, dès que son partage est activé.") }
+        state.error?.let { Note(it) }
+        TextButton({ follow(null) }) { Text("Ne plus suivre cette maison") }
+    } else Follow(follow)
+    ShareMine(settings, update)
+}
+
+@Composable
+private fun Follow(follow: (String?) -> Unit) = Card {
+    var text by remember { mutableStateOf("") }
+    val code = ShareCode.parse(text)
+    Title("Voir une autre maison")
+    Note("Colle ici le code reçu de l'autre téléphone.")
+    OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text("Code reçu") }, maxLines = 3)
+    if (text.isNotBlank() && code == null) Note("Ce texte ne contient pas de code complet.")
+    Button({ follow(code!!.text) }, Modifier.fillMaxWidth().padding(top = 10.dp), enabled = code != null) { Text("Suivre cette maison") }
+}
+
+@Composable
+private fun ShareMine(settings: AppSettings, update: ((AppSettings) -> AppSettings) -> Unit) = Card {
+    val context = LocalContext.current
+    val code = settings.shareCode
+    Title("Partager ma maison")
+    if (code == null) {
+        Note("Crée un code à envoyer à ton proche. Il verra ta maison avec sa production et sa consommation du moment, sans pouvoir commander tes appareils.")
+        Button({ update { it.copy(shareCode = ShareCode.create().text) } }, Modifier.fillMaxWidth().padding(top = 10.dp)) { Text("Créer mon code") }
+        return@Card
+    }
+    var name by remember { mutableStateOf(settings.shareName) }
+    Note("Partage activé. Garde ce code entre vous : toute personne qui l'a peut voir tes relevés. Ils passent chiffrés par le service ntfy.sh.")
+    OutlinedTextField(
+        name, { n -> name = n.take(40); update { it.copy(shareName = name.trim()) } }, Modifier.fillMaxWidth().padding(top = 8.dp),
+        label = { Text("Nom affiché chez l'autre") }, singleLine = true,
+    )
+    Button({
+        val text = "Voici le code de ma maison pour l'application Mon Solaire. Copie ce message et colle-le dans l'onglet Famille :\n$code"
+        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
+    }, Modifier.fillMaxWidth().padding(top = 10.dp)) { Text("Envoyer mon code") }
+    TextButton({ update { it.copy(shareCode = null) } }) { Text("Arrêter le partage") }
+}
+
+internal fun age(ms: Long): String {
+    val minutes = ms / 60_000
+    return when {
+        minutes < 1 -> "à l'instant"
+        minutes < 60 -> "il y a $minutes min"
+        minutes < 48 * 60 -> "il y a ${minutes / 60} h"
+        else -> "il y a ${minutes / 1440} jours"
+    }
+}
+
+@Composable
+private fun OtherHome(h: SharedHome, now: Long) {
+    Text(h.name, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+    Note("Dernier relevé ${age(now - h.sentMs)}")
+    // Une vieille puissance ne doit pas passer pour du direct.
+    if (now - h.sentMs < FRESH_MS) HouseView(LiveBalance(h.gridW, h.solarW, h.storageW, null))
+    else Card { Text("Pas de valeurs récentes."); Note("Le téléphone de l'autre maison n'a rien envoyé depuis plus de 45 minutes.") }
+}

@@ -50,6 +50,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private val family = solar.family
+    val familyState: StateFlow<FamilyState> = family.state
+
+    suspend fun refreshFamily() = family.receive()
+
+    fun follow(code: String?) {
+        solar.settings.update { it.copy(familyCode = code) }
+        if (code == null) viewModelScope.launch { family.stopFollowing() }
+    }
+
     private var lastRecordMs = 0L
     private var lastSyncMs = 0L
 
@@ -96,6 +106,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             lastRecordMs = now
             viewModelScope.launch { repository.record(state) }
         }
+        // L'envoi se limite lui-même à un relevé toutes les 5 minutes.
+        if (settings.value.shareCode != null) viewModelScope.launch { family.send(state) }
         if (now - lastSyncMs > 300_000 && state.grid?.value != null && !state.grid.viaCloud) {
             lastSyncMs = now
             viewModelScope.launch { repository.syncGrid() }

@@ -42,6 +42,7 @@ import fr.monsolaire.core.GridReading
 import fr.monsolaire.core.PlugRole
 import fr.monsolaire.core.SunologyKind
 import fr.monsolaire.core.cost
+import fr.monsolaire.core.isNightInFrance
 import java.time.LocalTime
 import kotlin.math.abs
 import kotlin.math.max
@@ -198,11 +199,12 @@ private fun Status(live: LiveState) {
     val notes = buildList {
         live.grid?.error?.let { add("Compteur : $it") }
         live.plug?.error?.let { add("Prise : $it") }
+        live.deye?.error?.let { add(if (isNightInFrance(live.timeMs)) "Onduleur Deye éteint pour la nuit." else "Onduleur Deye : $it") }
         live.sunology?.error?.let { add("Sunology : $it") }
         if (live.balance.solarPartial) add("En attente des mesures des panneaux Sunology.")
         if (live.grid?.viaCloud == true || live.plug?.viaCloud == true) add("À distance, par le compte Shelly.")
         if (live.grid == null) add("Ajoute le Pro 3EM dans Appareils pour voir le réseau et la consommation.")
-        if (live.balance.solarSource == null && live.plug?.error == null) add("Production inconnue : ajoute la prise solaire ou le boîtier Sunology dans Appareils.")
+        if (live.balance.solarSource == null && live.plug?.error == null) add("Production inconnue : ajoute la prise solaire, l'onduleur Deye ou le boîtier Sunology dans Appareils.")
     }
     if (notes.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { notes.forEach { Note(it) } }
 }
