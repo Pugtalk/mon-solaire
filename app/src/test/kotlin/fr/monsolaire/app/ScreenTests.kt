@@ -1,12 +1,14 @@
 package fr.monsolaire.app
 
 import android.graphics.Bitmap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
 import fr.monsolaire.core.CloudConfig
@@ -181,7 +183,7 @@ class TariffScreenTest : ScreenTest() {
         rule.onNodeWithText("Heures pleines et heures creuses").performClick()
         waitFor("Deuxième plage")
         shot("prix")
-        rule.onNodeWithText("Enregistrer").performClick()
+        rule.onNodeWithText("Enregistrer").performSemanticsAction(SemanticsActions.OnClick)
         waitFor("Heures creuses : 02:26 à 07:26 et 11:56 à 14:56")
         assertEquals(Contract.PEAK_OFFPEAK, SettingsStore(app).settings.value.tariff.contract)
         rule.onNodeWithText("Maison").performClick()
@@ -230,6 +232,48 @@ class UpdateTest : ScreenTest() {
         assertEquals("application/vnd.android.package-archive", intent.type)
         assertEquals(apk.size, app.contentResolver.openInputStream(intent.data!!)!!.use { it.readBytes().size })
         github.shutdown()
+    }
+}
+
+class CsvTest : ScreenTest() {
+    @Test fun `export du rapport`() {
+        val day = fr.monsolaire.core.DayEnergy(
+            LocalDate.of(2026, 6, 1), 5000.0, 1234.5, 1000.0, 5234.5, 0.764, 0.8, 4000.0, null, null,
+            emptyList(), listOf(fr.monsolaire.core.CurvePoint(0, null, null, null)), 0.98, false,
+        )
+        val empty = day.copy(date = LocalDate.of(2026, 6, 2), productionWh = null, importWh = null, exportWh = null, homeWh = null,
+            autonomy = null, selfConsumption = null, selfUsedWh = null, curve = emptyList(), coverage = 0.0)
+        val csv = CsvFile.of(listOf(day, empty), hourly = false, Tariff(contract = Contract.BASE), demo = false)
+        assertEquals("mon-solaire_2026-06-01_2026-06-02.csv", csv.name)
+        val lines = csv.content.trim().split("\r\n")
+        assertTrue(csv.content.startsWith("\uFEFFDate;Production solaire (kWh);"))
+        assertTrue(lines[1], lines[1].startsWith("2026-06-01;5,000;4,000;1,000;1,235;5,235;") || lines[1].startsWith("2026-06-01;5,000;4,000;1,000;1,234;5,234;"))
+        assertTrue(lines[1], lines[1].endsWith(";76,4;80,0;98"))
+        // Un jour sans relevé reste vide, jamais à zéro.
+        assertEquals("2026-06-02;;;;;;;;;;0", lines[2])
+        assertEquals(lines[0].count { it == ';' }, lines[2].count { it == ';' })
+
+        waitFor("Connecte ton installation")
+        rule.onNodeWithText("Voir une démo").performClick()
+        waitFor("Démo : données fictives")
+        rule.onNodeWithText("Rapport").performClick()
+        waitFor("Puissance sur 24 h")
+        for ((tab, unit) in listOf("Jour" to "Une ligne par heure", "Mois" to "Une ligne par jour")) {
+            rule.onNodeWithText(tab).performClick()
+            waitFor(unit)
+            rule.onNodeWithText("Partager").performSemanticsAction(SemanticsActions.OnClick)
+            shot("csv-${tab.lowercase()}")
+            waitFor(unit)
+            val chooser = org.robolectric.Shadows.shadowOf(rule.activity).nextStartedActivity
+            val send = chooser.getParcelableExtra<android.content.Intent>(android.content.Intent.EXTRA_INTENT)!!
+            val shared = app.contentResolver.openInputStream(send.clipData!!.getItemAt(0).uri)!!.use { it.readBytes().decodeToString() }
+            val table = shared.trim().split("\r\n").map { it.split(";") }
+            assertTrue(shared.take(200), table.size > 1 && table.all { it.size == table[0].size })
+            if (tab == "Mois") assertEquals(LocalDate.now().dayOfMonth + 1, table.size)
+        }
+        rule.onNodeWithText("Enregistrer").performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("Une ligne par jour")
+        assertEquals("android.intent.action.CREATE_DOCUMENT", org.robolectric.Shadows.shadowOf(rule.activity).nextStartedActivity.action)
     }
 }
 

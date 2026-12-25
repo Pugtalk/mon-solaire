@@ -137,7 +137,7 @@ class Updater(
         }
 
         fun install(context: Context, file: File) {
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", file)
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
             context.startActivity(
                 Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK),

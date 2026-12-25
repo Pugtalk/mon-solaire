@@ -1,5 +1,7 @@
 package fr.monsolaire.app.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -7,11 +9,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -25,11 +29,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.monsolaire.app.AppSettings
+import fr.monsolaire.app.CsvFile
 import fr.monsolaire.app.R
 import fr.monsolaire.core.Contract
 import fr.monsolaire.core.DayCost
@@ -148,6 +154,7 @@ fun ReportScreen(settings: AppSettings, today: LocalDate, load: (List<LocalDate>
         BarsCard("Énergie par jour", d.map { bar(it.date.format(format(label)), it.date.format(format("EEEE d MMMM")), listOf(it)) })
     }
     TotalsCard(t, settings.tariff.contract)
+    ExportCard(period == Period.DAY) { CsvFile.of(d, period == Period.DAY, settings.tariff, settings.demo) }
     if (period == Period.DAY) Coverage(d.first())
     else Note("Les jours sans relevé ne sont pas comptés dans ces totaux.")
 }
@@ -201,6 +208,29 @@ private fun BarsCard(title: String, bars: List<EnergyBar>) = Card {
     LegendDot(Palette.grid, text("Depuis le réseau", b?.importWh))
     LegendDot(Palette.home, text("Vers le réseau", b?.exportWh))
     EnergyBars(bars, selected, { selected = it }, Modifier.padding(top = 10.dp))
+}
+
+@Composable
+private fun ExportCard(hourly: Boolean, csv: () -> CsvFile) = Card {
+    val context = LocalContext.current
+    var pending by remember { mutableStateOf<CsvFile?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        val file = pending
+        if (uri != null && file != null) failed = try {
+            context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(file.content.toByteArray()) }
+            false
+        } catch (_: java.io.IOException) {
+            true
+        }
+    }
+    Title("Exporter en CSV")
+    Note(if (hourly) "Une ligne par heure, pour Excel ou Google Sheets." else "Une ligne par jour, pour Excel ou Google Sheets.")
+    Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedButton({ csv().let { pending = it; save.launch(it.name) } }, Modifier.weight(1f)) { Text("Enregistrer") }
+        Button({ csv().share(context) }, Modifier.weight(1f)) { Text("Partager") }
+    }
+    if (failed) Note("Le fichier n'a pas pu être enregistré. Essaie un autre dossier.")
 }
 
 @Composable
