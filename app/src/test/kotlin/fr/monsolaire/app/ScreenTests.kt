@@ -2,6 +2,7 @@ package fr.monsolaire.app
 
 import android.graphics.Bitmap
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -9,10 +10,13 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
 import fr.monsolaire.core.CloudConfig
+import fr.monsolaire.core.Contract
 import fr.monsolaire.core.GridSlot
 import fr.monsolaire.core.PlugRole
 import fr.monsolaire.core.Sample
 import fr.monsolaire.core.ShellyConfig
+import fr.monsolaire.core.Tariff
+import fr.monsolaire.core.TimeRange
 import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
@@ -46,6 +50,7 @@ abstract class ScreenTest {
     protected val app get() = RuntimeEnvironment.getApplication() as SolarApp
     protected val shelly = MockWebServer()
     protected var plugOn = true
+    protected var gridW = -250.0
 
     @Before fun devices() {
         // La maison est animée en continu : le test avance l'horloge lui-même.
@@ -57,7 +62,7 @@ abstract class ScreenTest {
                     when {
                         path.contains("Switch.Set") -> { plugOn = path.contains("on=true"); """{"was_on":true}""" }
                         path.contains("GetRecords") -> """{"data_blocks":[]}"""
-                        else -> """{"em:0":{"a_act_power":-420.0,"a_voltage":233.0,"b_act_power":90.0,"c_act_power":80.0,"total_act_power":-250.0},
+                        else -> """{"em:0":{"a_act_power":-420.0,"a_voltage":233.0,"b_act_power":90.0,"c_act_power":80.0,"total_act_power":$gridW},
                             "switch:0":{"output":$plugOn,"apower":-640.0,"voltage":233.0,"aenergy":{"total":12345.0}}}"""
                     },
                 )
@@ -68,18 +73,18 @@ abstract class ScreenTest {
 
     @After fun stop() = shelly.shutdown()
 
-    protected fun waitFor(text: String) = try {
-        waitForText(text)
+    protected fun waitFor(text: String, description: Boolean = false) = try {
+        waitForText(text, description)
     } catch (e: Throwable) {
         shot("echec")
         throw AssertionError("« $text » absent, voir build/screens/echec.png", e)
     }
 
-    private fun waitForText(text: String) {
+    private fun waitForText(text: String, description: Boolean) {
         rule.waitUntil(15_000) {
             rule.mainClock.advanceTimeBy(100)
             org.robolectric.shadows.ShadowLooper.idleMainLooper()
-            rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+            (if (description) rule.onAllNodesWithContentDescription(text, substring = true) else rule.onAllNodesWithText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
         }
         rule.mainClock.advanceTimeBy(500)
     }
@@ -128,7 +133,9 @@ class RealDevicesTest : ScreenTest() {
         val host = "127.0.0.1:${shelly.port}"
         app.settings.update { it.copy(meter = ShellyConfig(host), plug = ShellyConfig(host)) }
         waitFor("Production : 640")
+        waitFor("Tu n'achètes rien au réseau")
         rule.onNodeWithContentDescription("Vers le réseau 250\u00A0W, solaire 640\u00A0W, consommation 390\u00A0W").assertExists()
+        rule.mainClock.advanceTimeBy(1_500)
         shot("maison-reelle")
         rule.onNodeWithContentDescription("Prise extérieure").performClick()
         waitFor("Couper la prise des panneaux ?")
@@ -136,6 +143,46 @@ class RealDevicesTest : ScreenTest() {
         rule.onNodeWithText("Couper").performClick()
         waitFor("Éteinte")
         assertEquals(false, plugOn)
+        // La maison rachète du courant : le message et le fond vert disparaissent.
+        gridW = 400.0
+        waitFor("Depuis le réseau 400", description = true)
+        rule.mainClock.advanceTimeBy(1_500)
+        rule.onNodeWithText("Tu n'achètes rien", substring = true).assertDoesNotExist()
+        shot("achat")
+    }
+}
+
+class TariffScreenTest : ScreenTest() {
+    @Test fun `reglages de la version 1_0 conserves puis passage en heures creuses`() {
+        // Fichier de réglages tel que la version 1.0 l'écrivait.
+        app.getSharedPreferences("settings", 0).edit()
+            .putString("meterHost", "10.0.0.2").putString("meterPassword", "mdp").putString("plugHost", "10.0.0.3")
+            .putString("plugRole", "SOLAR").putString("buyPrice", "0.2001").putString("sellPrice", "0.04").commit()
+        val old = SettingsStore(app).settings.value
+        assertEquals(ShellyConfig("10.0.0.2", "mdp"), old.meter)
+        assertEquals("10.0.0.3", old.plug?.host)
+        assertEquals(Tariff(base = 0.2001, sell = 0.04), old.tariff)
+
+        waitFor("Connecte ton installation")
+        rule.onNodeWithText("Voir une démo").performClick()
+        waitFor("Démo : données fictives")
+        rule.onNodeWithText("Appareils").performClick()
+        waitFor("Prix de l'électricité")
+        rule.onNodeWithText("Prix de l'électricité").performClick()
+        waitFor("Heures pleines et heures creuses")
+        rule.onNodeWithText("Heures pleines et heures creuses").performClick()
+        waitFor("Deuxième plage")
+        shot("prix")
+        rule.onNodeWithText("Enregistrer").performClick()
+        waitFor("Heures creuses : 02:26 à 07:26 et 11:56 à 14:56")
+        assertEquals(Contract.PEAK_OFFPEAK, SettingsStore(app).settings.value.tariff.contract)
+        rule.onNodeWithText("Maison").performClick()
+        waitFor("En ce moment : heures")
+        waitFor("Coût : ")
+        shot("maison-hphc")
+        rule.onNodeWithText("Rapport").performClick()
+        waitFor("dont heures creuses")
+        shot("rapport-hphc")
     }
 }
 
@@ -156,7 +203,7 @@ class OfflineTest : ScreenTest() {
 class StorageTest : ScreenTest() {
     @Test fun `reglages et historique conserves`() = runBlocking {
         val cloud = CloudConfig("shelly-1-eu.shelly.cloud", "k", "aaa", "bbb")
-        app.settings.update { it.copy(meter = ShellyConfig("10.0.0.2", "mdp"), cloud = cloud, buyPrice = 0.21, plugRole = PlugRole.APPLIANCE) }
+        app.settings.update { it.copy(meter = ShellyConfig("10.0.0.2", "mdp"), cloud = cloud, tariff = Tariff(Contract.PEAK_OFFPEAK, 0.21, 0.25, 0.17, listOf(TimeRange(1350, 390), TimeRange(750, 870)), 0.04), plugRole = PlugRole.APPLIANCE) }
         assertEquals(app.settings.settings.value, SettingsStore(app).settings.value)
 
         val store = HistoryStore(app)

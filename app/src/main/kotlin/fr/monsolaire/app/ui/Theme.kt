@@ -25,10 +25,12 @@ import kotlin.math.roundToInt
 
 object Palette {
     val background = Color(0xFF0B0E14)
+    /** Fond de l'application quand la maison n'achète rien au réseau. */
+    val gridFree = Color(0xFF0B4A2B)
     val card = Color(0xFF1C1C1E)
     val raised = Color(0xFF2B2D33)
     val ink = Color(0xFFEFEFEF)
-    val muted = Color(0xFFA6A8AD)
+    val muted = Color(0xFFB4B6BB)
     val line = Color(0xFF3A3C42)
 
     // Une couleur par grandeur, la même dans toute l'application.

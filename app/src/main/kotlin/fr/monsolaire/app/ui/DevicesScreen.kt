@@ -40,11 +40,14 @@ import fr.monsolaire.app.SHELLY_SERVICE
 import fr.monsolaire.app.SUNOLOGY_SERVICE
 import fr.monsolaire.app.discover
 import fr.monsolaire.core.CloudConfig
+import fr.monsolaire.core.Contract
 import fr.monsolaire.core.PlugRole
 import fr.monsolaire.core.ShellyClient
 import fr.monsolaire.core.ShellyCloud
 import fr.monsolaire.core.ShellyConfig
 import fr.monsolaire.core.SunologyConfig
+import fr.monsolaire.core.Tariff
+import fr.monsolaire.core.TimeRange
 
 private enum class Edit { METER, PLUG, SUNOLOGY, CLOUD, PRICE }
 
@@ -90,7 +93,8 @@ fun DevicesScreen(
             }
         }
     }
-    Device("Prix de l'électricité", null, "Achat ${price(settings.buyPrice)} €/kWh, revente ${price(settings.sellPrice)} €/kWh", "Modifier") { edit = Edit.PRICE }
+    if (edit == Edit.PRICE) PriceForm(settings.tariff, { edit = null }) { t -> update { it.copy(tariff = t) } }
+    else Device("Prix de l'électricité", null, describe(settings.tariff), "Modifier") { edit = Edit.PRICE }
     Card {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) { Title("Mode démo"); Note("Affiche une installation fictive") }
@@ -104,8 +108,7 @@ fun DevicesScreen(
         Edit.PLUG -> ShellyDialog("Prise extérieure", settings.plug, "plug", close) { c -> update { it.copy(plug = c, demo = false) } }
         Edit.SUNOLOGY -> SunologyDialog(settings.sunology, close) { c -> update { it.copy(sunology = c, demo = false) } }
         Edit.CLOUD -> CloudDialog(settings, localId, close) { c -> update { it.copy(cloud = c, demo = false) } }
-        Edit.PRICE -> PriceDialog(settings, close) { b, s -> update { it.copy(buyPrice = b, sellPrice = s) } }
-        null -> Unit
+        Edit.PRICE, null -> Unit
     }
 }
 
@@ -119,7 +122,13 @@ private fun status(configured: Boolean, connected: Boolean, error: String?, viaC
 
 private fun action(current: Any?) = if (current == null) "Ajouter" else "Modifier"
 
-private fun price(v: Double) = "%.4f".format(java.util.Locale.FRANCE, v).trimEnd('0').trimEnd(',')
+private fun describe(t: Tariff) = when (t.contract) {
+    Contract.BASE -> "Base : ${price(t.base)} €/kWh"
+    Contract.PEAK_OFFPEAK -> "Heures pleines ${price(t.peak)} €, heures creuses ${price(t.offPeak)} €\nHeures creuses : " +
+        t.offPeakRanges.joinToString(" et ") { "${TimeRange.clock(it.start)} à ${TimeRange.clock(it.end)}" }
+}
+
+internal fun price(v: Double) = "%.4f".format(java.util.Locale.FRANCE, v).trimEnd('0').trimEnd(',')
 
 private fun number(text: String) = text.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it in 0.0..5.0 }
 
@@ -226,14 +235,58 @@ private fun CloudDialog(s: AppSettings, localId: suspend (ShellyConfig?) -> Stri
 }
 
 @Composable
-private fun PriceDialog(s: AppSettings, close: () -> Unit, save: (Double, Double) -> Unit) {
-    var buy by remember { mutableStateOf(price(s.buyPrice)) }
-    var sell by remember { mutableStateOf(price(s.sellPrice)) }
-    val b = number(buy)
-    val v = number(sell)
-    Form("Prix de l'électricité", b != null && v != null, close, { save(b!!, v!!) }, null) {
-        Note("Par défaut : tarif réglementé option Base, 9 à 15 kVA, au 1er août 2026. Mets le prix de ton contrat.")
-        Field("Achat, € par kWh", buy, { buy = it }, keyboard = KeyboardType.Decimal)
+private fun PriceForm(old: Tariff, close: () -> Unit, save: (Tariff) -> Unit) {
+    var contract by remember { mutableStateOf(old.contract) }
+    var base by remember { mutableStateOf(price(old.base)) }
+    var peak by remember { mutableStateOf(price(old.peak)) }
+    var offPeak by remember { mutableStateOf(price(old.offPeak)) }
+    var sell by remember { mutableStateOf(price(old.sell)) }
+    fun clock(i: Int, end: Boolean) = old.offPeakRanges.getOrNull(i)?.let { TimeRange.clock(if (end) it.end else it.start) }.orEmpty()
+    var start1 by remember { mutableStateOf(clock(0, false)) }
+    var end1 by remember { mutableStateOf(clock(0, true)) }
+    var start2 by remember { mutableStateOf(clock(1, false)) }
+    var end2 by remember { mutableStateOf(clock(1, true)) }
+
+    val first = TimeRange.parse("$start1-$end1")
+    val noSecond = start2.isBlank() && end2.isBlank()
+    val second = TimeRange.parse("$start2-$end2")
+    val s = number(sell)
+    val result = when {
+        s == null -> null
+        contract == Contract.BASE -> number(base)?.let { old.copy(contract = contract, base = it, sell = s) }
+        first == null || (second == null && !noSecond) -> null
+        else -> number(peak)?.let { p -> number(offPeak)?.let { o ->
+            old.copy(contract = contract, peak = p, offPeak = o, offPeakRanges = listOfNotNull(first, second), sell = s)
+        } }
+    }
+    // Trop de champs pour une boîte de dialogue : le formulaire remplace la carte.
+    Card {
+        Title("Prix de l'électricité")
+        RoleRow("Base", contract == Contract.BASE) { contract = Contract.BASE }
+        RoleRow("Heures pleines et heures creuses", contract == Contract.PEAK_OFFPEAK) { contract = Contract.PEAK_OFFPEAK }
+        Note("Prix TTC du Tarif Bleu 12 kVA au 1er août 2026. Change-les ici quand le tarif évolue.")
+        if (contract == Contract.BASE) {
+            Field("Achat, € par kWh", base, { base = it }, keyboard = KeyboardType.Decimal)
+        } else {
+            Field("Heures pleines, € par kWh", peak, { peak = it }, keyboard = KeyboardType.Decimal)
+            Field("Heures creuses, € par kWh", offPeak, { offPeak = it }, keyboard = KeyboardType.Decimal)
+            Note("Horaires des heures creuses, écrits sur ta facture. Exemple : 02:26 à 07:26.", Modifier.padding(top = 12.dp))
+            Range(start1, { start1 = it }, end1, { end1 = it })
+            Note("Deuxième plage, si tu en as une", Modifier.padding(top = 12.dp))
+            Range(start2, { start2 = it }, end2, { end2 = it })
+        }
         Field("Revente du surplus, € par kWh", sell, { sell = it }, keyboard = KeyboardType.Decimal)
+        Note("Ces prix s'appliquent aussi aux jours déjà enregistrés.", Modifier.padding(top = 8.dp))
+        Row(Modifier.align(Alignment.End)) {
+            TextButton(close) { Text("Annuler") }
+            TextButton({ save(result!!); close() }, enabled = result != null) { Text("Enregistrer") }
+        }
     }
 }
+
+@Composable
+private fun Range(start: String, onStart: (String) -> Unit, end: String, onEnd: (String) -> Unit) =
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f)) { Field("De", start, onStart, keyboard = KeyboardType.Text) }
+        Column(Modifier.weight(1f)) { Field("À", end, onEnd, keyboard = KeyboardType.Text) }
+    }

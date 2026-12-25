@@ -1,5 +1,7 @@
 package fr.monsolaire.app.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -36,6 +38,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.monsolaire.app.MainViewModel
 import fr.monsolaire.app.R
 import fr.monsolaire.core.DayEnergy
+import fr.monsolaire.core.isGridFree
 import java.time.LocalDate
 
 private enum class Tab(val label: String, val icon: Int) {
@@ -56,8 +59,13 @@ fun AppScreen(model: MainViewModel) = SolarTheme {
     var day by remember(today, settings.demo) { mutableStateOf<DayEnergy?>(null) }
     LaunchedEffect(today, settings.demo) { model.days(listOf(today)).collect { day = it.first() } }
 
+    var gridFree by remember { mutableStateOf(false) }
+    LaunchedEffect(live) { gridFree = isGridFree(gridFree, live.balance.gridW) }
+    val background by animateColorAsState(if (gridFree) Palette.gridFree else Palette.background, tween(800), label = "fond")
+
     Scaffold(
-        containerColor = Palette.background,
+        containerColor = background,
+        contentColor = Palette.ink,
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             NavigationBar(containerColor = Palette.card) {
@@ -82,7 +90,7 @@ fun AppScreen(model: MainViewModel) = SolarTheme {
                         TextButton({ model.update { it.copy(demo = false) } }) { Text("Quitter") }
                     }
                     when (tab) {
-                        Tab.HOME -> HomeScreen(settings, live, day, model::setPlug, { tab = Tab.DEVICES }, { model.update { it.copy(demo = true) } })
+                        Tab.HOME -> HomeScreen(settings, live, day, gridFree, model::setPlug, { tab = Tab.DEVICES }, { model.update { it.copy(demo = true) } })
                         Tab.REPORT -> ReportScreen(settings, today, model::days)
                         Tab.DEVICES -> DevicesScreen(settings, live, model::localId, model::update)
                     }

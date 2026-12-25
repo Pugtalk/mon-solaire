@@ -35,21 +35,22 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import fr.monsolaire.app.AppSettings
 import fr.monsolaire.app.LiveState
+import fr.monsolaire.core.Contract
 import fr.monsolaire.core.DayEnergy
 import fr.monsolaire.core.GridReading
 import fr.monsolaire.core.PlugRole
 import fr.monsolaire.core.SunologyKind
+import fr.monsolaire.core.cost
+import java.time.LocalTime
 import kotlin.math.abs
 import kotlin.math.max
-
-fun savings(d: DayEnergy, s: AppSettings): Double? =
-    d.selfUsedWh?.let { (it * s.buyPrice + (d.exportWh ?: 0.0) * s.sellPrice) / 1000 }
 
 @Composable
 fun HomeScreen(
     settings: AppSettings,
     live: LiveState,
     today: DayEnergy?,
+    gridFree: Boolean,
     onPlug: (Boolean) -> Unit,
     onConfigure: () -> Unit,
     onDemo: () -> Unit,
@@ -59,13 +60,20 @@ fun HomeScreen(
         return
     }
     HouseView(live.balance)
+    if (gridFree) Text("Tu n'achètes rien au réseau en ce moment", fontSize = 15.sp, fontWeight = FontWeight.Medium)
     Status(live)
     Text("Aujourd'hui", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+    if (settings.tariff.contract == Contract.PEAK_OFFPEAK) {
+        val now = LocalTime.now().let { it.hour * 60 + it.minute }
+        val name = if (settings.tariff.isOffPeak(now)) "heures creuses" else "heures pleines"
+        Note("En ce moment : $name, ${price(settings.tariff.priceAt(now))} €/kWh")
+    }
     today?.let { d ->
+        val cost = remember(d, settings.tariff) { d.cost(settings.tariff) }
         Pair2({ m ->
             Card(m) {
                 Title("Économies")
-                Value(euros(savings(d, settings)))
+                Value(euros(cost.savings))
                 Spacer(Modifier.height(8.dp))
                 Note("Solaire utilisé sur place : ${energy(d.selfUsedWh).flat()}")
             }
@@ -82,6 +90,7 @@ fun HomeScreen(
                 Title("Réseau")
                 Note("Depuis le réseau")
                 Value(energy(d.importWh), 22.sp)
+                Note("Coût : ${euros(cost.bought).flat()}")
                 Spacer(Modifier.height(6.dp))
                 Note("Vers le réseau")
                 Value(energy(d.exportWh), 22.sp)

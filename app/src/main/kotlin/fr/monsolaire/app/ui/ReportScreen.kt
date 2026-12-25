@@ -31,7 +31,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.monsolaire.app.AppSettings
 import fr.monsolaire.app.R
+import fr.monsolaire.core.Contract
+import fr.monsolaire.core.DayCost
 import fr.monsolaire.core.DayEnergy
+import fr.monsolaire.core.Tariff
+import fr.monsolaire.core.cost
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
@@ -70,9 +74,12 @@ internal data class Totals(
     val production: Double?, val imported: Double?, val exported: Double?, val home: Double?,
     val selfUsed: Double?, val autonomy: Double?, val selfConsumption: Double?, val savings: Double?,
     val charged: Double?, val discharged: Double?,
+    val bought: Double?, val peakImport: Double?, val offPeakImport: Double?,
 )
 
-internal fun totals(days: List<DayEnergy>, s: AppSettings): Totals {
+internal fun totals(days: List<DayEnergy>, tariff: Tariff): Totals {
+    val costs = days.map { it.cost(tariff) }
+    fun amount(v: (DayCost) -> Double?) = costs.mapNotNull(v).takeIf { it.isNotEmpty() }?.sum()
     fun sum(v: (DayEnergy) -> Double?) = days.mapNotNull(v).takeIf { it.isNotEmpty() }?.sum()
     fun ratio(share: (DayEnergy) -> Double?, of: (DayEnergy) -> Double?): Double? {
         val known = days.filter { share(it) != null && (of(it) ?: 0.0) > 0 }
@@ -81,8 +88,9 @@ internal fun totals(days: List<DayEnergy>, s: AppSettings): Totals {
     }
     return Totals(
         sum { it.productionWh }, sum { it.importWh }, sum { it.exportWh }, sum { it.homeWh }, sum { it.selfUsedWh },
-        ratio({ it.autonomy }, { it.homeWh }), ratio({ it.selfConsumption }, { it.productionWh }), sum { savings(it, s) },
+        ratio({ it.autonomy }, { it.homeWh }), ratio({ it.selfConsumption }, { it.productionWh }), amount { it.savings },
         sum { it.chargedWh }, sum { it.dischargedWh },
+        amount { it.bought }, amount { it.peakImportWh }, amount { it.offPeakImportWh },
     )
 }
 
@@ -120,7 +128,7 @@ fun ReportScreen(settings: AppSettings, today: LocalDate, load: (List<LocalDate>
         Column(Modifier.fillMaxWidth().padding(48.dp), horizontalAlignment = Alignment.CenterHorizontally) { CircularProgressIndicator() }
         return
     }
-    val t = totals(d, settings)
+    val t = remember(d, settings.tariff) { totals(d, settings.tariff) }
     if (t.production == null && t.imported == null) {
         Card { Text("Aucune mesure sur cette période."); Note("Les relevés commencent quand tes appareils sont ajoutés.") }
         return
@@ -139,7 +147,7 @@ fun ReportScreen(settings: AppSettings, today: LocalDate, load: (List<LocalDate>
         val label = if (period == Period.WEEK) "EEE" else "d"
         BarsCard("Énergie par jour", d.map { bar(it.date.format(format(label)), it.date.format(format("EEEE d MMMM")), listOf(it)) })
     }
-    TotalsCard(t)
+    TotalsCard(t, settings.tariff.contract)
     if (period == Period.DAY) Coverage(d.first())
     else Note("Les jours sans relevé ne sont pas comptés dans ces totaux.")
 }
@@ -196,7 +204,7 @@ private fun BarsCard(title: String, bars: List<EnergyBar>) = Card {
 }
 
 @Composable
-private fun TotalsCard(t: Totals) = Card {
+private fun TotalsCard(t: Totals, contract: Contract) = Card {
     Title("Totaux")
     @Composable fun line(name: String, value: Pair<String, String>) {
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -208,6 +216,11 @@ private fun TotalsCard(t: Totals) = Card {
     line("Solaire utilisé sur place", energy(t.selfUsed)); HorizontalDivider()
     line("Renvoyé au réseau", energy(t.exported)); HorizontalDivider()
     line("Acheté au réseau", energy(t.imported)); HorizontalDivider()
+    if (contract == Contract.PEAK_OFFPEAK) {
+        line("dont heures pleines", energy(t.peakImport)); HorizontalDivider()
+        line("dont heures creuses", energy(t.offPeakImport)); HorizontalDivider()
+    }
+    line("Coût de l'achat, hors abonnement", euros(t.bought)); HorizontalDivider()
     line("Consommation totale", energy(t.home)); HorizontalDivider()
     if (t.charged != null) {
         line("Stocké en batterie", energy(t.charged)); HorizontalDivider()

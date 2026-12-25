@@ -26,7 +26,15 @@ data class HourEnergy(
 )
 
 /** Puissances moyennes sur un créneau de 5 minutes, pour la courbe de la journée. */
-data class CurvePoint(val minuteOfDay: Int, val solarW: Double?, val homeW: Double?, val gridW: Double?)
+data class CurvePoint(
+    /** Minutes écoulées depuis minuit. */
+    val minuteOfDay: Int,
+    val solarW: Double?,
+    val homeW: Double?,
+    val gridW: Double?,
+    /** Heure lue sur l'horloge, en minutes. Elle diffère les jours de changement d'heure. */
+    val clockMinute: Int = minuteOfDay,
+)
 
 data class DayEnergy(
     val date: LocalDate,
@@ -110,7 +118,8 @@ fun computeDay(date: LocalDate, zone: ZoneId, nowMs: Long, samples: List<Sample>
     val curve = ArrayList<CurvePoint>(count)
 
     for (i in 0 until count) {
-        val hour = Instant.ofEpochMilli(start + i * SLOT_MS).atZone(zone).hour
+        val time = Instant.ofEpochMilli(start + i * SLOT_MS).atZone(zone)
+        val hour = time.hour
         val prod = production[i]
         val net = gridHistory[i] ?: gridFromPhone[i]
         if (prod != null) prodTotal = (prodTotal ?: 0.0) + prod
@@ -124,7 +133,7 @@ fun computeDay(date: LocalDate, zone: ZoneId, nowMs: Long, samples: List<Sample>
         }
         val slotHome = if (prod != null && net != null) max(max(0.0, net), prod + net + (storage[i] ?: 0.0)) else null
         if (prod != null || net != null) {
-            curve += CurvePoint((i * SLOT_MS / 60_000).toInt(), prod?.toWatts(), slotHome?.toWatts(), net?.toWatts())
+            curve += CurvePoint((i * SLOT_MS / 60_000).toInt(), prod?.toWatts(), slotHome?.toWatts(), net?.toWatts(), hour * 60 + time.minute)
         }
         if (slotHome != null && prod != null && imp != null && exp != null) {
             val selfUsed = max(0.0, prod - exp)

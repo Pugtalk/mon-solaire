@@ -16,6 +16,7 @@ Consommation = production + réseau (+ décharge de la batterie). Le signe donn�
 ## Historique
 
 - Réseau : relu dans la mémoire du Pro 3EM par créneaux de 5 minutes (`EMData.GetNetEnergies`), phases additionnées. L'achat et le renvoi sont donc nets sur 5 minutes et peuvent différer légèrement du compteur Linky.
+- Prix : chaque créneau de 5 minutes est compté au prix de son heure (Base, ou heures pleines et creuses avec deux plages), hors abonnement.
 - Production : différence du compteur cumulé de la prise, relevé chaque minute à l'écran et environ toutes les 15 minutes en arrière-plan. Elle commence au premier relevé après l'installation.
 - Tout reste dans le téléphone, dans une base SQLite.
 

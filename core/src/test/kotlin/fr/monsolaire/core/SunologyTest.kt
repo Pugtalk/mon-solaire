@@ -48,6 +48,12 @@ class SunologyTest {
         assertNull(computeBalance(null, null, PlugRole.APPLIANCE, s.copy(connected = false), 0).solarW)
     }
 
+    @Test fun `aucun achat au reseau, sans clignoter`() {
+        var free = false
+        val seen = listOf(200.0, 20.0, 5.0, 25.0, -300.0, 31.0, 20.0, 0.0, null, 20.0).map { w -> isGridFree(free, w).also { free = it } }
+        assertEquals(listOf(false, false, true, true, true, false, false, true, false, false), seen)
+    }
+
     @Test fun `lever et coucher du soleil`() {
         fun night(iso: String) = isNightInFrance(java.time.Instant.parse(iso).toEpochMilli())
         assertEquals(listOf(true, false, false, true), listOf("06:45", "08:00", "15:45", "16:45").map { night("2026-12-21T$it:00Z") })

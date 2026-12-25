@@ -67,3 +67,9 @@ fun isNightInFrance(nowMs: Long): Boolean {
     )
     return Math.toDegrees(elevation) < -1
 }
+
+/**
+ * Vrai tant que la maison n'achète rien au réseau. L'écart entre les deux seuils évite que
+ * l'affichage clignote autour de zéro ; une mesure absente ne compte jamais comme « rien acheté ».
+ */
+fun isGridFree(before: Boolean, gridW: Double?): Boolean = gridW != null && gridW <= if (before) 30.0 else 10.0

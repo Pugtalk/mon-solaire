@@ -3,9 +3,12 @@ package fr.monsolaire.app
 import android.content.Context
 import androidx.core.content.edit
 import fr.monsolaire.core.CloudConfig
+import fr.monsolaire.core.Contract
 import fr.monsolaire.core.PlugRole
 import fr.monsolaire.core.ShellyConfig
 import fr.monsolaire.core.SunologyConfig
+import fr.monsolaire.core.Tariff
+import fr.monsolaire.core.TimeRange
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -15,10 +18,7 @@ data class AppSettings(
     val plugRole: PlugRole = PlugRole.SOLAR,
     val sunology: SunologyConfig? = null,
     val cloud: CloudConfig? = null,
-    /** €/kWh TTC. Défaut : tarif réglementé option Base, 9 à 15 kVA, au 1er août 2026. */
-    val buyPrice: Double = 0.1985,
-    /** €/kWh. Zéro tant que le surplus n'est pas vendu. */
-    val sellPrice: Double = 0.0,
+    val tariff: Tariff = Tariff(),
     val demo: Boolean = false,
 ) {
     val hasMeter get() = meter != null || !cloud?.meterId.isNullOrBlank()
@@ -43,8 +43,13 @@ class SettingsStore(context: Context) {
             putString("cloudKey", s.cloud?.key)
             putString("cloudMeter", s.cloud?.meterId)
             putString("cloudPlug", s.cloud?.plugId)
-            putString("buyPrice", s.buyPrice.toString())
-            putString("sellPrice", s.sellPrice.toString())
+            // « buyPrice » et « sellPrice » existent depuis la version 1.0 : ne pas les renommer.
+            putString("buyPrice", s.tariff.base.toString())
+            putString("sellPrice", s.tariff.sell.toString())
+            putString("contract", s.tariff.contract.name)
+            putString("peakPrice", s.tariff.peak.toString())
+            putString("offPeakPrice", s.tariff.offPeak.toString())
+            putString("offPeakRanges", s.tariff.offPeakRanges.joinToString(","))
             putBoolean("demo", s.demo)
         }
         state.value = s
@@ -57,6 +62,8 @@ class SettingsStore(context: Context) {
 
     private fun shelly(key: String) =
         prefs.getString("${key}Host", null)?.let { ShellyConfig(it, prefs.getString("${key}Password", null).orEmpty()) }
+
+    private fun number(key: String, default: Double) = prefs.getString(key, null)?.toDoubleOrNull() ?: default
 
     private fun load(): AppSettings {
         val d = AppSettings()
@@ -72,8 +79,15 @@ class SettingsStore(context: Context) {
                     prefs.getString("cloudMeter", null).orEmpty(), prefs.getString("cloudPlug", null).orEmpty(),
                 )
             },
-            buyPrice = prefs.getString("buyPrice", null)?.toDoubleOrNull() ?: d.buyPrice,
-            sellPrice = prefs.getString("sellPrice", null)?.toDoubleOrNull() ?: d.sellPrice,
+            tariff = Tariff(
+                contract = Contract.entries.firstOrNull { it.name == prefs.getString("contract", null) } ?: d.tariff.contract,
+                base = number("buyPrice", d.tariff.base),
+                peak = number("peakPrice", d.tariff.peak),
+                offPeak = number("offPeakPrice", d.tariff.offPeak),
+                offPeakRanges = prefs.getString("offPeakRanges", null)?.split(',')?.mapNotNull(TimeRange::parse)
+                    ?.takeIf { it.isNotEmpty() } ?: d.tariff.offPeakRanges,
+                sell = number("sellPrice", d.tariff.sell),
+            ),
             demo = prefs.getBoolean("demo", false),
         )
     }
