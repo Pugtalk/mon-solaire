@@ -14,16 +14,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import fr.monsolaire.core.ShellyClient
+import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
-data class Release(val version: String, val url: String, val sha256: String?, val notes: String)
+data class Release(val version: String, val url: String, val sha256: String, val notes: String)
 
 sealed interface UpdateState {
     data object Idle : UpdateState
@@ -36,7 +35,7 @@ sealed interface UpdateState {
 }
 
 /**
- * Mises à jour depuis les publications GitHub du projet. Rien ne s'installe seul : Android demande
+ * Mises à jour depuis la branche « versions » du dépôt : latest.json décrit la dernière, l'APK est à côté. Rien ne s'installe seul : Android demande
  * toujours confirmation, et refuse un fichier qui n'a pas la signature de l'application installée.
  */
 class Updater(
@@ -54,10 +53,10 @@ class Updater(
         if (flow.value is UpdateState.Downloading || flow.value is UpdateState.Checking) return
         flow.value = UpdateState.Checking
         flow.value = guarded(quiet) {
-            http.newCall(Request.Builder().url(latestUrl()).header("Accept", "application/vnd.github+json").build()).execute().use { r ->
+            http.newCall(Request.Builder().url(latestUrl()).build()).execute().use { r ->
                 if (r.code == 404) return@guarded if (quiet) UpdateState.Idle else UpdateState.Failed("Aucune version publiée pour l'instant")
                 if (!r.isSuccessful) throw IOException("GitHub répond ${r.code}")
-                val release = parse(r.body!!.string())
+                val release = parse(r.body!!.string(), r.request.url)
                 if (release != null && isNewer(release.version, current)) UpdateState.Available(release) else UpdateState.UpToDate
             }
         }
@@ -91,7 +90,7 @@ class Updater(
                 }
             }
             val actual = digest.digest().joinToString("") { "%02x".format(it) }
-            if (release.sha256 != null && release.sha256 != actual) {
+            if (release.sha256 != actual) {
                 file.delete()
                 return@guarded UpdateState.Failed("Fichier reçu incomplet ou modifié. Réessaie.")
             }
@@ -110,18 +109,17 @@ class Updater(
     }
 
     companion object {
-        fun latestUrl(repo: String) = "https://api.github.com/repos/$repo/releases/latest"
+        fun latestUrl(repo: String) = "https://raw.githubusercontent.com/$repo/versions/latest.json"
 
-        internal fun parse(body: String): Release? {
+        /** {"version":"1.6","file":"versions/mon-solaire-1.6.apk","sha256":"…","notes":"…"}, chemin relatif à la fiche. */
+        internal fun parse(body: String, base: HttpUrl): Release? {
             val root = Json.parseToJsonElement(body).jsonObject
-            fun JsonObject.text(key: String) = get(key)?.jsonPrimitive?.contentOrNull
-            val apk = (root["assets"] as? JsonArray).orEmpty().map { it.jsonObject }
-                .firstOrNull { it.text("name")?.endsWith(".apk") == true } ?: return null
+            fun text(key: String) = root[key]?.jsonPrimitive?.contentOrNull
             return Release(
-                version = root.text("tag_name")?.removePrefix("v") ?: return null,
-                url = apk.text("browser_download_url") ?: return null,
-                sha256 = apk.text("digest")?.takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:"),
-                notes = root.text("body").orEmpty().trim(),
+                version = text("version") ?: return null,
+                url = text("file")?.let(base::resolve)?.toString() ?: return null,
+                sha256 = text("sha256") ?: return null,
+                notes = text("notes").orEmpty().trim(),
             )
         }
 

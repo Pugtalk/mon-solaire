@@ -38,7 +38,7 @@ Le bas du rapport propose d’enregistrer ou de partager la période affichée :
 
 ## Mises à jour
 
-L’application cherche la dernière publication GitHub du dépôt indiqué par `updateRepo` dans `gradle.properties`. Pour publier : augmenter `versionCode` et `versionName`, construire l’APK signé, puis créer une publication `vX.Y` avec l’APK en pièce jointe. Le dépôt doit être public.
+L’application lit `latest.json` sur la branche `versions` du dépôt indiqué par `updateRepo` dans `gradle.properties`. Pour publier : augmenter `versionCode` et `versionName`, construire l’APK signé, puis envoyer sur cette branche l’APK dans `versions/` et `latest.json` avec sa version, son empreinte SHA-256 et ses nouveautés. Les versions 1.2 à 1.5 lisaient les publications GitHub.
 
 ## Organisation
 

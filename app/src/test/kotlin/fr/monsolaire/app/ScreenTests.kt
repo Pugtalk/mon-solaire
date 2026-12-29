@@ -206,13 +206,12 @@ class UpdateTest : ScreenTest() {
         val github = MockWebServer()
         github.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest) =
-                if (request.path == "/latest") MockResponse().setBody(
-                    """{"tag_name":"v9.0","body":"Essai","assets":[{"name":"notes.txt","browser_download_url":"x"},
-                    {"name":"mon-solaire-9.0.apk","digest":"sha256:$announced","browser_download_url":"${github.url("/apk")}"}]}""",
-                ) else MockResponse().setBody(okio.Buffer().write(apk))
+                if (request.path == "/versions/latest.json") MockResponse().setBody(
+                    """{"version":"9.0","file":"versions/mon-solaire-9.0.apk","sha256":"$announced","notes":"Essai"}""",
+                ) else if (request.path == "/versions/versions/mon-solaire-9.0.apk") MockResponse().setBody(okio.Buffer().write(apk)) else MockResponse().setResponseCode(404)
         }
         github.start()
-        System.setProperty("test.updateUrl", github.url("/latest").toString())
+        System.setProperty("test.updateUrl", github.url("/versions/latest.json").toString())
         rule.onNodeWithText("Appareils").performClick()
         waitFor("Rechercher une mise à jour")
         rule.onNodeWithText("Rechercher une mise à jour").performClick()
