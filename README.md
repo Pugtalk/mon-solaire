@@ -28,6 +28,10 @@ Sans prise Shelly, la production peut être lue sur la page locale `status.html`
 
 Chaque maison peut créer un code. Son téléphone dépose alors un relevé chiffré (AES-256-GCM) sur ntfy.sh, au plus toutes les 5 minutes application ouverte et environ toutes les 15 minutes sinon. Celui qui a le code voit la maison avec ses valeurs en glissant sur l’écran Maison, sans pouvoir rien commander.
 
+## Bilan du dimanche
+
+Une notification locale, vers midi le dimanche, résume les économies des sept derniers jours complets. Elle se coupe dans Appareils.
+
 ## Export CSV
 
 Le bas du rapport propose d’enregistrer ou de partager la période affichée : une ligne par heure pour un jour, une ligne par jour sinon. Séparateur point-virgule et virgule décimale.

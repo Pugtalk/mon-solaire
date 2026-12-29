@@ -26,6 +26,7 @@ data class AppSettings(
     val shareName: String = "",
     /** Code reçu de l'autre maison, pour la suivre. */
     val familyCode: String? = null,
+    val weeklyNews: Boolean = true,
     val demo: Boolean = false,
 ) {
     val hasMeter get() = meter != null || !cloud?.meterId.isNullOrBlank()
@@ -63,6 +64,7 @@ class SettingsStore(context: Context) {
             putString("shareCode", s.shareCode)
             putString("shareName", s.shareName)
             putString("familyCode", s.familyCode)
+            putBoolean("weeklyNews", s.weeklyNews)
             putBoolean("demo", s.demo)
         }
         state.value = s
@@ -107,6 +109,7 @@ class SettingsStore(context: Context) {
             shareCode = prefs.getString("shareCode", null),
             shareName = prefs.getString("shareName", null).orEmpty(),
             familyCode = prefs.getString("familyCode", null),
+            weeklyNews = prefs.getBoolean("weeklyNews", true),
             demo = prefs.getBoolean("demo", false),
         )
     }

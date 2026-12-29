@@ -352,6 +352,58 @@ class DeyeScreenTest : ScreenTest() {
     }
 }
 
+class NewsTest : ScreenTest() {
+    private fun at(text: String) = java.time.ZonedDateTime.parse("$text[Europe/Paris]")
+    private val shown get() = org.robolectric.Shadows.shadowOf(app.getSystemService(android.app.NotificationManager::class.java)).allNotifications
+
+    @Test fun `bilan du dimanche midi`() {
+        // Horaires, y compris autour du changement d'heure du 28 mars 2027.
+        assertEquals(at("2027-01-03T12:00+01:00"), WeeklyNews.nextSunday(at("2026-12-29T10:47+01:00")))
+        assertEquals(at("2027-01-10T12:00+01:00"), WeeklyNews.nextSunday(at("2027-01-03T12:00+01:00")))
+        assertEquals(at("2027-03-28T12:00+02:00"), WeeklyNews.nextSunday(at("2027-03-27T12:00+01:00")))
+        assertNull(WeeklyNews.dueSunday(at("2027-01-03T11:59+01:00")))
+        assertEquals(LocalDate.of(2027, 1, 3), WeeklyNews.dueSunday(at("2027-01-03T12:00+01:00")))
+        assertEquals(LocalDate.of(2027, 1, 3), WeeklyNews.dueSunday(at("2027-01-04T11:00+01:00")))
+        assertNull(WeeklyNews.dueSunday(at("2027-01-04T12:00+01:00")))
+
+        // Six jours identiques : 1 kWh solaire utilisé sur place et 2 kWh achetés, au tarif fixe.
+        val zone = ZoneId.systemDefault()
+        val sunday = LocalDate.now(zone).with(java.time.temporal.TemporalAdjusters.previous(java.time.DayOfWeek.SUNDAY))
+        val noon = sunday.atTime(12, 0).atZone(zone)
+        val store = HistoryStore(app)
+        for (back in 1L..6L) {
+            val start = sunday.minusDays(back).atTime(10, 0).atZone(zone).toEpochSecond()
+            for (i in 0..12) store.add(Sample((start + i * 300) * 1000, null, 1000.0, i * 1000.0 / 12, null))
+            store.addSlots((0..11).map { GridSlot(start + it * 300, 2000.0 / 12) })
+        }
+        app.settings.update { it.copy(tariff = Tariff(Contract.BASE)) }
+        runBlocking { app.news.showIfDue(noon.minusMinutes(1)) }
+        assertEquals("sans autorisation ou trop tôt", 0, shown.size)
+        org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        runBlocking { app.news.showIfDue(noon) }
+        val extras = shown.single().extras
+        assertEquals("1,20\u00A0€ économisés cette semaine", extras.getString("android.title"))
+        val text = extras.getCharSequence("android.text").toString()
+        assertTrue(text, "6,00\u00A0kWh produits, dont 6,00\u00A0kWh utilisés sur place" in text && "12,00\u00A0kWh, soit 2,39\u00A0€" in text && "6 jours mesurés sur 7" in text)
+
+        // Une seule fois par dimanche, et jamais si le réglage est coupé.
+        app.getSystemService(android.app.NotificationManager::class.java).cancelAll()
+        runBlocking { app.news.showIfDue(noon.plusHours(3)) }
+        assertEquals(0, shown.size)
+        app.settings.update { it.copy(weeklyNews = false) }
+        runBlocking { app.news.showIfDue(noon.plusWeeks(1)) }
+        assertEquals(0, shown.size)
+
+        app.settings.update { it.copy(weeklyNews = true, demo = true) }
+        rule.onNodeWithText("Appareils").performClick()
+        waitFor("Bilan du dimanche")
+        rule.onNodeWithText("Essayer maintenant").performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitUntil(15_000) { rule.mainClock.advanceTimeBy(100); org.robolectric.shadows.ShadowLooper.idleMainLooper(); shown.isNotEmpty() }
+        assertTrue("économisés" in shown.single().extras.getString("android.title")!!)
+        shot("bilan")
+    }
+}
+
 class OfflineTest : ScreenTest() {
     @Test fun `coupure signalee sans valeur inventee`() {
         val port = shelly.port

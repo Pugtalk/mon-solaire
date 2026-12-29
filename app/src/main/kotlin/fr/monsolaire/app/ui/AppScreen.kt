@@ -132,7 +132,10 @@ fun AppScreen(model: MainViewModel) = SolarTheme {
                     when (tab) {
                         Tab.REPORT -> ReportScreen(settings, today, model::days)
                         Tab.FAMILY -> FamilyScreen(settings, family, model::follow, model::update)
-                        else -> DevicesScreen(settings, live, model::localId, model::update)
+                        else -> {
+                            DevicesScreen(settings, live, model::localId, model::update)
+                            NewsCard(settings.weeklyNews, model::newsAllowed, { on -> model.update { it.copy(weeklyNews = on) } }, model::previewNews)
+                        }
                     }
                 }
             }
