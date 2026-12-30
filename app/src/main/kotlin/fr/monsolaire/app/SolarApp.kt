@@ -22,7 +22,7 @@ open class SolarApp : Application() {
     val repository by lazy { EnergyRepository(HistoryStore(this), settings) }
 
     val news by lazy { WeeklyNews(this, settings, repository) }
-    val family by lazy { Family(this, settings, ShareClient({ shareServer })) }
+    val family by lazy { Family(this, settings, repository, FamilyStore(this), ShareClient({ shareServer })) }
     protected open val shareServer get() = "https://ntfy.sh"
 
     val updater by lazy { Updater(File(cacheDir, "updates"), BuildConfig.VERSION_NAME, { updateUrl }) }

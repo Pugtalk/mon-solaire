@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import fr.monsolaire.app.AppSettings
 import fr.monsolaire.app.LiveState
 import fr.monsolaire.core.Contract
+import fr.monsolaire.core.DayCost
 import fr.monsolaire.core.DayEnergy
 import fr.monsolaire.core.GridFree
 import fr.monsolaire.core.GridReading
@@ -79,46 +80,51 @@ fun HomeScreen(
         Note("En ce moment : $name, ${price(settings.tariff.priceAt(now))} €/kWh")
     }
     today?.let { d ->
-        val cost = remember(d, settings.tariff) { d.cost(settings.tariff) }
-        Pair2({ m ->
-            Card(m) {
-                Title("Économies")
-                Value(euros(cost.savings))
-                Spacer(Modifier.height(8.dp))
-                Note("Solaire utilisé sur place : ${energy(d.selfUsedWh).flat()}")
-            }
-        }, { m ->
-            Card(m) {
-                Title("Production")
-                Value(energy(d.productionWh))
-                Spacer(Modifier.height(8.dp))
-                Sparkline(d.curve.mapNotNull { p -> p.solarW?.let { p.minuteOfDay to it } }, Palette.solar)
-            }
-        })
-        Pair2({ m ->
-            Card(m) {
-                Title("Réseau")
-                Note("Depuis le réseau")
-                Value(energy(d.importWh), 22.sp)
-                Note("Coût : ${euros(cost.bought).flat()}")
-                Spacer(Modifier.height(6.dp))
-                Note("Vers le réseau")
-                Value(energy(d.exportWh), 22.sp)
-            }
-        }, { m ->
-            Card(m) {
-                Title("Consommation")
-                Value(energy(d.homeWh))
-                Spacer(Modifier.height(8.dp))
-                Sparkline(d.curve.mapNotNull { p -> p.homeW?.let { p.minuteOfDay to it } }, Palette.home)
-            }
-        })
-        Battery(live, d)
-        Shares(d.autonomy, d.selfConsumption)
-        Coverage(d)
+        DayCards(d, remember(d, settings.tariff) { d.cost(settings.tariff) }) { Battery(live, d) }
     }
     live.grid?.value?.let { Phases(it) }
     if (live.plug != null) PlugCard(live, settings.plugRole, onPlug)
+}
+
+/** Bilan de la journée en cours, pour cette maison comme pour l'autre. */
+@Composable
+fun DayCards(d: DayEnergy, cost: DayCost, battery: @Composable () -> Unit) {
+    Pair2({ m ->
+        Card(m) {
+            Title("Économies")
+            Value(euros(cost.savings))
+            Spacer(Modifier.height(8.dp))
+            Note("Solaire utilisé sur place : ${energy(d.selfUsedWh).flat()}")
+        }
+    }, { m ->
+        Card(m) {
+            Title("Production")
+            Value(energy(d.productionWh))
+            Spacer(Modifier.height(8.dp))
+            Sparkline(d.curve.mapNotNull { p -> p.solarW?.let { p.minuteOfDay to it } }, Palette.solar)
+        }
+    })
+    Pair2({ m ->
+        Card(m) {
+            Title("Réseau")
+            Note("Depuis le réseau")
+            Value(energy(d.importWh), 22.sp)
+            Note("Coût : ${euros(cost.bought).flat()}")
+            Spacer(Modifier.height(6.dp))
+            Note("Vers le réseau")
+            Value(energy(d.exportWh), 22.sp)
+        }
+    }, { m ->
+        Card(m) {
+            Title("Consommation")
+            Value(energy(d.homeWh))
+            Spacer(Modifier.height(8.dp))
+            Sparkline(d.curve.mapNotNull { p -> p.homeW?.let { p.minuteOfDay to it } }, Palette.home)
+        }
+    })
+    battery()
+    Shares(d.autonomy, d.selfConsumption)
+    Coverage(d)
 }
 
 @Composable
@@ -210,8 +216,8 @@ private fun Status(live: LiveState) {
 }
 
 @Composable
-private fun Phases(g: GridReading) = Card {
-    Title(if (g.triphase) "Tes trois phases" else "Tes trois pinces")
+fun Phases(g: GridReading, title: String = if (g.triphase) "Tes trois phases" else "Tes trois pinces") = Card {
+    Title(title)
     val top = max(500.0, g.phases.maxOf { abs(it.powerW ?: 0.0) })
     g.phases.forEach { p ->
         val w = p.powerW

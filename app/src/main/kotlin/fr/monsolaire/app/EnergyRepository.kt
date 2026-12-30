@@ -46,6 +46,11 @@ class EnergyRepository(private val store: HistoryStore, private val settings: Se
         }
     }
 
+    /** Premier jour qui contient une mesure. */
+    suspend fun firstDay(): LocalDate? = withContext(Dispatchers.IO) {
+        store.firstTimeMs()?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate() }
+    }
+
     suspend fun record(state: LiveState) = withContext(Dispatchers.IO) {
         val s = settings.settings.value
         if (s.demo) return@withContext

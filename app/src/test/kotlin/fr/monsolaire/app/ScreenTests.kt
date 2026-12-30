@@ -297,6 +297,19 @@ class FamilyTest : ScreenTest() {
         waitFor("Envoyer mon code")
         shot("famille-code")
 
+        // Seul le code part, sans texte autour.
+        rule.onNodeWithText("Envoyer mon code").performSemanticsAction(SemanticsActions.OnClick)
+        val chooser = org.robolectric.Shadows.shadowOf(rule.activity).nextStartedActivity
+        val sentText = chooser.getParcelableExtra<android.content.Intent>(android.content.Intent.EXTRA_INTENT)!!.getStringExtra(android.content.Intent.EXTRA_TEXT)
+        assertEquals(app.settings.settings.value.shareCode, sentText)
+
+        // Trois journées déjà mesurées dans cette maison.
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        val store = HistoryStore(app)
+        val midnight = today.minusDays(3).atStartOfDay(zone).toInstant().toEpochMilli()
+        for (i in 0 until 3 * 288) store.add(Sample(midnight + i * 300_000L, if (i % 288 in 100..200) -300.0 else 450.0, if (i % 288 in 100..200) 900.0 else 0.0, null, null))
+
         // Cette maison envoie ses propres relevés, lisibles avec son code seulement.
         val host = "127.0.0.1:${shelly.port}"
         app.settings.update { it.copy(meter = ShellyConfig(host), plug = ShellyConfig(host), shareName = "Ma maison") }
@@ -304,6 +317,11 @@ class FamilyTest : ScreenTest() {
         val mine = fr.monsolaire.core.ShareCode.parse(app.settings.settings.value.shareCode!!)!!
         val sent = mine.decrypt(messages.first().second)!!
         assertEquals("Ma maison", sent.name)
+        assertEquals(listOf(-420.0, 90.0, 80.0), sent.phasesW)
+        assertEquals(today, sent.today!!.energy.date)
+        rule.waitUntil(15_000) { rule.mainClock.advanceTimeBy(100); org.robolectric.shadows.ShadowLooper.idleMainLooper(); messages.size >= 2 }
+        val past = messages.flatMap { mine.decryptDays(it.second) }.filter { it.energy.date < today }
+        assertEquals(setOf(today.minusDays(1), today.minusDays(2), today.minusDays(3)), past.map { it.energy.date }.toSet())
         assertEquals(-250.0, sent.gridW!!, 0.0)
         assertEquals(640.0, sent.solarW!!, 0.0)
 
@@ -311,7 +329,9 @@ class FamilyTest : ScreenTest() {
 
         // L'autre maison a déposé les siens.
         val other = fr.monsolaire.core.ShareCode.create()
-        messages += other.topic to other.encrypt(fr.monsolaire.core.SharedHome("Chez Papa", System.currentTimeMillis() - 12 * 60_000, 180.0, 420.0, null))
+        messages += other.topic to other.encrypt(fr.monsolaire.core.SharedHome("Chez Papa", System.currentTimeMillis() - 12 * 60_000, 180.0, 420.0, null, listOf(100.0, 50.0, 30.0), true,
+            today = past.first().let { it.copy(energy = it.energy.copy(date = today)) }))
+        other.encryptDays(past).forEach { messages += other.topic to it }
         app.settings.update { it.copy(familyCode = other.text) }
         waitFor("Tu suis Chez Papa")
         rule.onNodeWithText("Maison").performClick()
@@ -321,7 +341,23 @@ class FamilyTest : ScreenTest() {
         waitFor("Chez Papa")
         waitFor("il y a 12 min")
         rule.onNodeWithContentDescription("consommation 600", substring = true).assertExists()
+        waitFor("Économies")
+        waitFor("Ses trois phases")
         shot("famille-autre")
+        assertEquals(4, app.family.state.value.days.size)
+        assertEquals(4, FamilyStore(app).load().size)
+
+        // Son rapport se lit de la même façon.
+        rule.onNodeWithText("Rapport").performClick()
+        waitFor("Rapport : Chez Papa")
+        waitFor("Puissance sur 24 h")
+        shot("famille-rapport")
+        rule.onNodeWithText("Mois").performClick()
+        waitFor("Énergie par jour")
+        waitFor("dont heures creuses")
+        shot("famille-rapport-mois")
+        rule.onNodeWithText("Maison").performClick()
+        waitFor("il y a 12 min")
         rule.onNodeWithContentDescription("Afficher Ma maison").performClick()
         waitFor("Production : 640")
         rule.onNodeWithText("Famille").performClick()
@@ -329,6 +365,8 @@ class FamilyTest : ScreenTest() {
         rule.onNodeWithText("Ne plus suivre cette maison").performSemanticsAction(SemanticsActions.OnClick)
         waitFor("Voir une autre maison")
         assertNull(app.family.state.value.home)
+        assertTrue(app.family.state.value.days.isEmpty())
+        assertTrue(FamilyStore(app).load().isEmpty())
         relay.shutdown()
     }
 }

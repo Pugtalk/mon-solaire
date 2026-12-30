@@ -47,6 +47,10 @@ class HistoryStore(context: Context) : SQLiteOpenHelper(context, "history.db", n
     fun lastSlot(): Long? = readableDatabase.rawQuery("SELECT MAX(time) FROM slot", null)
         .use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null }
 
+    fun firstTimeMs(): Long? = readableDatabase.rawQuery(
+        "SELECT MIN(t) FROM (SELECT MIN(time) AS t FROM sample UNION ALL SELECT MIN(time) * 1000 FROM slot)", null,
+    ).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null }
+
     /** Relevés de la période, plus celui qui précède et celui qui suit pour raccorder les bords. */
     fun samples(fromMs: Long, toMs: Long): List<Sample> = readableDatabase.rawQuery(
         """SELECT time, grid, solar, counter, storage FROM sample

@@ -56,7 +56,10 @@ import kotlinx.coroutines.launch
 
 private enum class Tab(val label: String, val icon: Int) {
     HOME("Maison", R.drawable.ic_home), REPORT("Rapport", R.drawable.ic_chart),
-    FAMILY("Famille", R.drawable.ic_people), DEVICES("Appareils", R.drawable.ic_plug)
+    FAMILY("Famille", R.drawable.ic_people), DEVICES("Appareils", R.drawable.ic_plug);
+
+    /** Onglets où l'on glisse d'une maison à l'autre. */
+    val perHome get() = this == HOME || this == REPORT
 }
 
 @Composable
@@ -86,7 +89,7 @@ fun AppScreen(model: MainViewModel) = SolarTheme {
     val scope = rememberCoroutineScope()
 
     // Le fond suit la maison affichée.
-    val showsOther = tab == Tab.HOME && pager.currentPage == 1
+    val showsOther = tab.perHome && pager.currentPage == 1
     val green = if (showsOther) family.home?.isGridFree(now) == true else gridFree.active
     val background by animateColorAsState(if (green) Palette.gridFree else Palette.background, tween(if (green) 600 else 200), label = "fond")
 
@@ -120,17 +123,24 @@ fun AppScreen(model: MainViewModel) = SolarTheme {
             }
         }
         Column(Modifier.fillMaxSize().padding(padding)) {
-            if (tab == Tab.HOME) {
-                HorizontalPager(pager, Modifier.weight(1f)) { index ->
-                    if (index == 0) page("Mon Solaire") {
-                        HomeScreen(settings, live, day, gridFree, model::setPlug, { tab = Tab.DEVICES }, { model.update { it.copy(demo = true) } })
-                    } else page(family.home?.name ?: "L'autre maison") { OtherHome(family, now) }
+            if (tab.perHome) {
+                val other = family.home?.name ?: "L'autre maison"
+                key(tab) {
+                    HorizontalPager(pager, Modifier.weight(1f)) { index ->
+                        when {
+                            tab == Tab.HOME && index == 0 -> page("Mon Solaire") {
+                                HomeScreen(settings, live, day, gridFree, model::setPlug, { tab = Tab.DEVICES }, { model.update { it.copy(demo = true) } })
+                            }
+                            tab == Tab.HOME -> page(other) { OtherHome(family, now, today) }
+                            index == 0 -> page(tab.label) { ReportScreen(settings, today, model::days) }
+                            else -> page("${tab.label} : $other") { OtherReport(family, today) }
+                        }
+                    }
                 }
-                if (followed) Dots(pager.currentPage, listOf("Ma maison", family.home?.name ?: "L'autre maison")) { scope.launch { pager.animateScrollToPage(it) } }
+                if (followed) Dots(pager.currentPage, listOf("Ma maison", other)) { scope.launch { pager.animateScrollToPage(it) } }
             } else key(tab) {
                 page(tab.label) {
                     when (tab) {
-                        Tab.REPORT -> ReportScreen(settings, today, model::days)
                         Tab.FAMILY -> FamilyScreen(settings, family, model::follow, model::update)
                         else -> {
                             DevicesScreen(settings, live, model::localId, model::update)

@@ -14,12 +14,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import fr.monsolaire.app.AppSettings
 import fr.monsolaire.app.FamilyState
+import fr.monsolaire.core.GridReading
 import fr.monsolaire.core.LiveBalance
+import fr.monsolaire.core.PhaseReading
 import fr.monsolaire.core.ShareCode
 import fr.monsolaire.core.SharedHome
+import java.time.LocalDate
+
+internal const val WAITING_DAYS = "Les statistiques arrivent quand l'autre téléphone a la version 1.7 et que l'application y a été ouverte."
 
 private const val FRESH_MS = 45 * 60_000L
 
@@ -33,7 +40,7 @@ fun FamilyScreen(
     if (settings.familyCode != null) {
         Card {
             Title("Tu suis ${state.home?.name ?: "une autre maison"}")
-            Note("Dans l'onglet Maison, glisse à gauche ou à droite pour passer d'une maison à l'autre.")
+            Note("Dans les onglets Maison et Rapport, glisse à gauche ou à droite pour passer d'une maison à l'autre.")
             TextButton({ follow(null) }) { Text("Ne plus suivre cette maison") }
         }
     } else Follow(follow)
@@ -57,7 +64,7 @@ private fun ShareMine(settings: AppSettings, state: FamilyState, update: ((AppSe
     val code = settings.shareCode
     Title("Partager ma maison")
     if (code == null) {
-        Note("Crée un code à envoyer à ton proche. Il verra ta maison avec sa production et sa consommation du moment, sans pouvoir commander tes appareils.")
+        Note("Crée un code à envoyer à ton proche. Il verra ta maison avec ses valeurs du moment, ses statistiques et ses économies, sans pouvoir commander tes appareils.")
         Button({ update { it.copy(shareCode = ShareCode.create().text) } }, Modifier.fillMaxWidth().padding(top = 10.dp)) { Text("Créer mon code") }
         return@Card
     }
@@ -76,8 +83,7 @@ private fun ShareMine(settings: AppSettings, state: FamilyState, update: ((AppSe
         label = { Text("Nom affiché chez l'autre") }, singleLine = true,
     )
     Button({
-        val text = "Voici le code de ma maison pour l'application Mon Solaire. Copie ce message et colle-le dans l'onglet Famille :\n$code"
-        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
+        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, code), null))
     }, Modifier.fillMaxWidth().padding(top = 10.dp)) { Text("Envoyer mon code") }
     TextButton({ update { it.copy(shareCode = null) } }) { Text("Arrêter le partage") }
 }
@@ -96,7 +102,7 @@ internal fun age(ms: Long): String {
 fun SharedHome.isGridFree(now: Long) = now - sentMs < FRESH_MS && (gridW ?: 1.0) < 0.5
 
 @Composable
-fun OtherHome(state: FamilyState, now: Long) {
+fun OtherHome(state: FamilyState, now: Long, today: LocalDate) {
     state.error?.let { Note(it) }
     val h = state.home
     if (h == null) {
@@ -107,4 +113,18 @@ fun OtherHome(state: FamilyState, now: Long) {
     // Une vieille puissance ne doit pas passer pour du direct.
     if (now - h.sentMs < FRESH_MS) HouseView(LiveBalance(h.gridW, h.solarW, h.storageW, null))
     else Card { Text("Pas de valeurs récentes."); Note("Le téléphone de l'autre maison n'a rien envoyé depuis plus de 45 minutes.") }
+    Text("Aujourd'hui", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+    val day = state.days[today]
+    if (day == null) Note(if (state.days.isEmpty()) WAITING_DAYS else "Aucun bilan reçu pour aujourd'hui.")
+    else DayCards(day.energy, day.cost) {
+        if (day.energy.chargedWh != null) Card {
+            Title("Stockage batterie")
+            Note("Aujourd'hui : ${energy(day.energy.chargedWh).flat()} stockés, ${energy(day.energy.dischargedWh).flat()} restitués")
+        }
+    }
+    val grid = h.gridW
+    if (grid != null && h.phasesW.isNotEmpty() && now - h.sentMs < FRESH_MS) Phases(
+        GridReading(grid, h.phasesW.mapIndexed { i, w -> PhaseReading("Phase ${i + 1}", w, null, null) }, h.triphase),
+        if (h.triphase) "Ses trois phases" else "Ses trois pinces",
+    )
 }

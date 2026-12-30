@@ -36,12 +36,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.monsolaire.app.AppSettings
 import fr.monsolaire.app.CsvFile
+import fr.monsolaire.app.FamilyState
 import fr.monsolaire.app.R
 import fr.monsolaire.core.Contract
 import fr.monsolaire.core.DayCost
 import fr.monsolaire.core.DayEnergy
 import fr.monsolaire.core.Tariff
 import fr.monsolaire.core.cost
+import fr.monsolaire.core.emptyDay
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
@@ -49,6 +51,7 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 enum class Period(val label: String) { DAY("Jour"), WEEK("Semaine"), MONTH("Mois"), YEAR("Année") }
 
@@ -83,8 +86,10 @@ internal data class Totals(
     val bought: Double?, val peakImport: Double?, val offPeakImport: Double?,
 )
 
-internal fun totals(days: List<DayEnergy>, tariff: Tariff): Totals {
-    val costs = days.map { it.cost(tariff) }
+internal fun totals(days: List<DayEnergy>, tariff: Tariff) = totals(days) { it.cost(tariff) }
+
+internal fun totals(days: List<DayEnergy>, cost: (DayEnergy) -> DayCost): Totals {
+    val costs = days.map(cost)
     fun amount(v: (DayCost) -> Double?) = costs.mapNotNull(v).takeIf { it.isNotEmpty() }?.sum()
     fun sum(v: (DayEnergy) -> Double?) = days.mapNotNull(v).takeIf { it.isNotEmpty() }?.sum()
     fun ratio(share: (DayEnergy) -> Double?, of: (DayEnergy) -> Double?): Double? {
@@ -101,7 +106,28 @@ internal fun totals(days: List<DayEnergy>, tariff: Tariff): Totals {
 }
 
 @Composable
-fun ReportScreen(settings: AppSettings, today: LocalDate, load: (List<LocalDate>) -> Flow<List<DayEnergy>>) {
+fun ReportScreen(settings: AppSettings, today: LocalDate, load: (List<LocalDate>) -> Flow<List<DayEnergy>>) = Report(
+    today, load, settings.tariff.contract, remember(settings.tariff) { { it.cost(settings.tariff) } },
+    "Les relevés commencent quand tes appareils sont ajoutés.",
+) { days, hourly -> ExportCard(hourly) { CsvFile.of(days, hourly, settings.tariff, settings.demo) } }
+
+/** Rapport de l'autre maison, avec les journées déjà reçues. */
+@Composable
+fun OtherReport(state: FamilyState, today: LocalDate) {
+    val days = state.days
+    Report(
+        today, remember(days) { { dates -> flowOf(dates.map { days[it]?.energy ?: emptyDay(it) }) } },
+        days.maxByOrNull { it.key }?.value?.contract ?: Contract.BASE,
+        remember(days) { { days[it.date]?.cost ?: DayCost(null, null, null, null) } },
+        if (days.isEmpty()) WAITING_DAYS else "L'autre téléphone n'a rien envoyé pour ces dates.",
+    )
+}
+
+@Composable
+private fun Report(
+    today: LocalDate, load: (List<LocalDate>) -> Flow<List<DayEnergy>>, contract: Contract, cost: (DayEnergy) -> DayCost,
+    empty: String, export: @Composable (List<DayEnergy>, Boolean) -> Unit = { _, _ -> },
+) {
     var period by rememberSaveable { mutableStateOf(Period.DAY) }
     var anchor by rememberSaveable { mutableStateOf(today) }
     val start = period.start(anchor)
@@ -109,7 +135,7 @@ fun ReportScreen(settings: AppSettings, today: LocalDate, load: (List<LocalDate>
         generateSequence(start) { it.plusDays(1) }.takeWhile { it < period.move(start, 1) && it <= today }.toList()
     }
     var days by remember(dates) { mutableStateOf<List<DayEnergy>?>(null) }
-    LaunchedEffect(dates) { load(dates).collect { days = it } }
+    LaunchedEffect(dates, load) { load(dates).collect { days = it } }
 
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
         Period.entries.forEachIndexed { i, p ->
@@ -134,17 +160,20 @@ fun ReportScreen(settings: AppSettings, today: LocalDate, load: (List<LocalDate>
         Column(Modifier.fillMaxWidth().padding(48.dp), horizontalAlignment = Alignment.CenterHorizontally) { CircularProgressIndicator() }
         return
     }
-    val t = remember(d, settings.tariff) { totals(d, settings.tariff) }
+    val t = remember(d, cost) { totals(d, cost) }
     if (t.production == null && t.imported == null) {
-        Card { Text("Aucune mesure sur cette période."); Note("Les relevés commencent quand tes appareils sont ajoutés.") }
+        Card { Text("Aucune mesure sur cette période."); Note(empty) }
         return
     }
     Shares(t.autonomy, t.selfConsumption)
     if (period == Period.DAY) {
-        DayCurveCard(d.first())
-        BarsCard("Énergie par heure", d.first().hours.map {
-            EnergyBar("${it.hour}h", "De ${it.hour} h à ${it.hour + 1} h", it.selfUsedWh, it.importWh, it.exportWh)
-        })
+        if (d.first().curve.isEmpty()) Note("Le détail heure par heure de cette journée n'a pas été reçu.")
+        else {
+            DayCurveCard(d.first())
+            BarsCard("Énergie par heure", d.first().hours.map {
+                EnergyBar("${it.hour}h", "De ${it.hour} h à ${it.hour + 1} h", it.selfUsedWh, it.importWh, it.exportWh)
+            })
+        }
     } else if (period == Period.YEAR) {
         BarsCard("Énergie par mois", d.groupBy { YearMonth.from(it.date) }.map { (m, list) ->
             bar(m.format(format("MMM")).take(4), m.format(format("MMMM")), list)
@@ -153,8 +182,8 @@ fun ReportScreen(settings: AppSettings, today: LocalDate, load: (List<LocalDate>
         val label = if (period == Period.WEEK) "EEE" else "d"
         BarsCard("Énergie par jour", d.map { bar(it.date.format(format(label)), it.date.format(format("EEEE d MMMM")), listOf(it)) })
     }
-    TotalsCard(t, settings.tariff.contract)
-    ExportCard(period == Period.DAY) { CsvFile.of(d, period == Period.DAY, settings.tariff, settings.demo) }
+    TotalsCard(t, contract)
+    export(d, period == Period.DAY)
     if (period == Period.DAY) Coverage(d.first())
     else Note("Les jours sans relevé ne sont pas comptés dans ces totaux.")
 }
@@ -186,7 +215,7 @@ private fun DayCurveCard(d: DayEnergy) = Card {
         },
         at, { selected = it }, Modifier.padding(top = 8.dp),
     )
-    Note("Réseau sous zéro : tu injectes.", Modifier.padding(top = 6.dp))
+    Note("Réseau sous zéro : le surplus part vers le réseau.", Modifier.padding(top = 6.dp))
 }
 
 @Composable
