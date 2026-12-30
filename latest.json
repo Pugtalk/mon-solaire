@@ -1,6 +1,6 @@
 {
- "version": "1.6",
- "file": "versions/mon-solaire-1.6.apk",
- "sha256": "c01a15114b1155289683c3feb88471c9548067d837370c8cd705226f908d7126",
- "notes": "Bilan des économies le dimanche midi. Les prochaines mises à jour arrivent plus simplement."
+ "version": "1.7",
+ "file": "versions/mon-solaire-1.7.apk",
+ "sha256": "eb15f6a6d13bfdaed780aeac1b63444829bbedbbcb9dbff08a4243c4308449e9",
+ "notes": "Les statistiques de l'autre maison, dans Maison et Rapport. Le code s'envoie seul, sans texte."
 }
