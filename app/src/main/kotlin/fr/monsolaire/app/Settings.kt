@@ -10,6 +10,7 @@ import fr.monsolaire.core.ShellyConfig
 import fr.monsolaire.core.SunologyConfig
 import fr.monsolaire.core.Tariff
 import fr.monsolaire.core.TimeRange
+import fr.monsolaire.core.WaterHeater
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -27,6 +28,8 @@ data class AppSettings(
     /** Code reçu de l'autre maison, pour la suivre. */
     val familyCode: String? = null,
     val weeklyNews: Boolean = true,
+    /** Cumulus simulé dans le rapport. Aucun appareil n'est commandé. */
+    val heater: WaterHeater? = null,
     val demo: Boolean = false,
 ) {
     val hasMeter get() = meter != null || !cloud?.meterId.isNullOrBlank()
@@ -65,6 +68,7 @@ class SettingsStore(context: Context) {
             putString("shareName", s.shareName)
             putString("familyCode", s.familyCode)
             putBoolean("weeklyNews", s.weeklyNews)
+            putString("heater", s.heater?.let { listOf(it.powerW, it.dailyWh, it.startW, it.stopW).joinToString(";") })
             putBoolean("demo", s.demo)
         }
         state.value = s
@@ -109,6 +113,8 @@ class SettingsStore(context: Context) {
             shareCode = prefs.getString("shareCode", null),
             shareName = prefs.getString("shareName", null).orEmpty(),
             familyCode = prefs.getString("familyCode", null),
+            heater = prefs.getString("heater", null)?.split(';')?.mapNotNull { it.toDoubleOrNull() }?.takeIf { it.size == 4 }
+                ?.let { (power, daily, start, stop) -> WaterHeater(power, daily, start, stop) },
             weeklyNews = prefs.getBoolean("weeklyNews", true),
             demo = prefs.getBoolean("demo", false),
         )

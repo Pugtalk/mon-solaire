@@ -51,7 +51,7 @@ import fr.monsolaire.core.Tariff
 import fr.monsolaire.core.TimeRange
 import fr.monsolaire.core.isNightInFrance
 
-private enum class Edit { METER, PLUG, DEYE, SUNOLOGY, CLOUD, PRICE }
+private enum class Edit { METER, PLUG, DEYE, SUNOLOGY, CLOUD, PRICE, HEATER }
 
 @Composable
 fun DevicesScreen(
@@ -103,6 +103,13 @@ fun DevicesScreen(
     }
     if (edit == Edit.PRICE) PriceForm(settings.tariff, { edit = null }) { t -> update { it.copy(tariff = t) } }
     else Device("Prix de l'électricité", null, describe(settings.tariff), "Modifier") { edit = Edit.PRICE }
+    if (edit == Edit.HEATER) HeaterForm(settings.heater, { edit = null }) { h -> update { it.copy(heater = h) } }
+    else Device(
+        "Simulation du cumulus", null,
+        settings.heater?.let { "Résultat dans l'onglet Rapport, pour un cumulus de ${watts(it.powerW).flat()}" }
+            ?: "Facultatif : estime le surplus solaire que ton cumulus pourrait absorber",
+        action(settings.heater),
+    ) { edit = Edit.HEATER }
     Card {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) { Title("Mode démo"); Note("Affiche une installation fictive") }
@@ -117,7 +124,7 @@ fun DevicesScreen(
         Edit.DEYE -> DeyeDialog(settings.deye, close) { c -> update { it.copy(deye = c, demo = false) } }
         Edit.SUNOLOGY -> SunologyDialog(settings.sunology, close) { c -> update { it.copy(sunology = c, demo = false) } }
         Edit.CLOUD -> CloudDialog(settings, localId, close) { c -> update { it.copy(cloud = c, demo = false) } }
-        Edit.PRICE, null -> Unit
+        Edit.PRICE, Edit.HEATER, null -> Unit
     }
 }
 

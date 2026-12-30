@@ -480,3 +480,29 @@ class StorageTest : ScreenTest() {
         assertEquals(4.0, d.exportWh!!, 0.01)
     }
 }
+
+class HeaterScreenTest : ScreenTest() {
+    @Test fun `simulation du cumulus`() {
+        waitFor("Connecte ton installation")
+        rule.onNodeWithText("Voir une démo").performClick()
+        waitFor("Démo : données fictives")
+        rule.onNodeWithText("Appareils").performClick()
+        waitFor("Simulation du cumulus")
+        rule.onNodeWithText("Simulation du cumulus").performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("Eau chaude par jour")
+        shot("cumulus-reglages")
+        rule.onNodeWithText("Enregistrer").performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("Résultat dans l'onglet Rapport")
+        assertEquals(fr.monsolaire.core.WaterHeater(), SettingsStore(app).settings.value.heater)
+        rule.onNodeWithText("Rapport").performClick()
+        waitFor("Puissance sur 24 h")
+        rule.onNodeWithContentDescription("Période précédente").performClick()
+        waitFor("Surplus absorbé par le cumulus")
+        shot("cumulus-rapport")
+        rule.onNodeWithText("Mois").performClick()
+        waitFor("Énergie par jour")
+        waitFor("Surplus absorbé par le cumulus")
+        app.settings.update { it.copy(heater = null) }
+        assertNull(SettingsStore(app).settings.value.heater)
+    }
+}

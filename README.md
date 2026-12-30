@@ -32,6 +32,10 @@ Chaque maison peut créer un code. Son téléphone dépose alors un relevé chif
 
 Une notification locale, vers midi le dimanche, résume les économies des sept derniers jours complets. Elle se coupe dans Appareils.
 
+## Simulation du cumulus
+
+Avec un cumulus ajouté dans Appareils, le rapport rejoue les mesures par créneaux de 5 minutes et estime le surplus qu’il aurait absorbé. Aucun appareil n’est commandé.
+
 ## Export CSV
 
 Le bas du rapport propose d’enregistrer ou de partager la période affichée : une ligne par heure pour un jour, une ligne par jour sinon. Séparateur point-virgule et virgule décimale.

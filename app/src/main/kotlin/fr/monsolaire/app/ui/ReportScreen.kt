@@ -109,7 +109,10 @@ internal fun totals(days: List<DayEnergy>, cost: (DayEnergy) -> DayCost): Totals
 fun ReportScreen(settings: AppSettings, today: LocalDate, load: (List<LocalDate>) -> Flow<List<DayEnergy>>) = Report(
     today, load, settings.tariff.contract, remember(settings.tariff) { { it.cost(settings.tariff) } },
     "Les relevés commencent quand tes appareils sont ajoutés.",
-) { days, hourly -> ExportCard(hourly) { CsvFile.of(days, hourly, settings.tariff, settings.demo) } }
+) { days, hourly ->
+    settings.heater?.let { HeaterCard(days, it, settings.tariff) }
+    ExportCard(hourly) { CsvFile.of(days, hourly, settings.tariff, settings.demo) }
+}
 
 /** Rapport de l'autre maison, avec les journées déjà reçues. */
 @Composable
