@@ -51,11 +51,21 @@ class HistoryStore(context: Context) : SQLiteOpenHelper(context, "history.db", n
         "SELECT MIN(t) FROM (SELECT MIN(time) AS t FROM sample UNION ALL SELECT MIN(time) * 1000 FROM slot)", null,
     ).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null }
 
-    /** Relevés de la période, plus celui qui précède et celui qui suit pour raccorder les bords. */
+    fun lastCounterMs(): Long? = readableDatabase.rawQuery("SELECT time FROM sample WHERE counter IS NOT NULL ORDER BY time DESC LIMIT 1", null)
+        .use { c -> if (c.moveToFirst()) c.getLong(0) else null }
+
+    /**
+     * Relevés de la période, plus de quoi raccorder les bords : le relevé voisin, et la lecture voisine
+     * du compteur de production, cherchée jusqu'à 30 jours plus loin.
+     */
     fun samples(fromMs: Long, toMs: Long): List<Sample> = readableDatabase.rawQuery(
         """SELECT time, grid, solar, counter, storage FROM sample
-           WHERE time >= COALESCE((SELECT MAX(time) FROM sample WHERE time < ?1), ?1)
-             AND time <= COALESCE((SELECT MIN(time) FROM sample WHERE time >= ?2), ?2)
+           WHERE time >= COALESCE(
+                   (SELECT MAX(time) FROM sample WHERE time < ?1 AND time > ?1 - $REACH_MS AND counter IS NOT NULL),
+                   (SELECT MAX(time) FROM sample WHERE time < ?1), ?1)
+             AND time <= COALESCE(
+                   (SELECT MIN(time) FROM sample WHERE time >= ?2 AND time < ?2 + $REACH_MS AND counter IS NOT NULL),
+                   (SELECT MIN(time) FROM sample WHERE time >= ?2), ?2)
            ORDER BY time""",
         arrayOf("$fromMs", "$toMs"),
     ).use { c ->
@@ -66,6 +76,8 @@ class HistoryStore(context: Context) : SQLiteOpenHelper(context, "history.db", n
         "SELECT time, net FROM slot WHERE time >= ?1 AND time < ?2 ORDER BY time",
         arrayOf("${fromMs / 1000}", "${toMs / 1000}"),
     ).use { c -> buildList { while (c.moveToNext()) add(GridSlot(c.getLong(0), c.getDouble(1))) } }
+
+    private companion object { const val REACH_MS = 30L * 86_400_000 }
 
     private fun Cursor.real(i: Int) = if (isNull(i)) null else getDouble(i)
 }

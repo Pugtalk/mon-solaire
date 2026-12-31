@@ -123,7 +123,11 @@ fun OtherReport(state: FamilyState, today: LocalDate) {
         days.maxByOrNull { it.key }?.value?.contract ?: Contract.BASE,
         remember(days) { { days[it.date]?.cost ?: DayCost(null, null, null, null) } },
         if (days.isEmpty()) WAITING_DAYS else "L'autre téléphone n'a rien envoyé pour ces dates.",
-    )
+    ) { shown, _ ->
+        // Simulée sur l'autre téléphone, avec ses réglages et ses courbes complètes.
+        val results = shown.mapNotNull { days[it.date]?.heater }
+        if (results.isNotEmpty()) HeaterCard(results)
+    }
 }
 
 @Composable

@@ -64,6 +64,31 @@ class DeyeTest {
         assertFalse(g.suspect)
     }
 
+    @Test fun `production rattrapee quand seul le reseau etait lisible`() {
+        val zone = ZoneId.of("Europe/Paris")
+        val date = LocalDate.of(2026, 6, 21)
+        val start = date.atStartOfDay(zone).toInstant().toEpochMilli()
+        fun at(min: Int, w: Double?, counter: Double?) = Sample(start + min * 60_000L, 100.0, w, counter, null)
+        fun day(d: LocalDate, s: List<Sample>) = computeDay(d, zone, start + 3 * 86_400_000L, s, emptyList(), coarseCounter = true)
+        // Départ à 10 h, retour à 16 h : entre les deux, le réseau est lu à distance sans l'onduleur.
+        val away = listOf(at(590, 600.0, 4900.0), at(600, 600.0, 5000.0)) + (615..945 step 15).map { at(it, null, null) } +
+            listOf(at(960, 600.0, 8000.0), at(970, 600.0, 8100.0))
+        val d = day(date, away)
+        assertEquals(3200.0, d.productionWh!!, 1.0)
+        assertTrue(d.estimatedHours)
+        assertTrue(d.homeWh!! > 3000)
+        // Une nuit normale, où le silence de l'onduleur vaut 0 W, n'est pas une estimation.
+        val night = listOf(at(1190, 60.0, 5000.0), at(1200, 0.0, 5000.0)) + (1215..1425 step 15).map { at(it, 0.0, null) } +
+            (1440..1800 step 15).map { at(it, 0.0, null) } + listOf(at(1815, 60.0, 5000.0))
+        assertFalse(day(date, night).estimatedHours)
+        assertEquals(5.0, day(date, night).productionWh!!, 1.0)
+        // Absence à cheval sur deux jours : le total se partage sans rien compter deux fois.
+        val two = listOf(at(600, 600.0, 5000.0)) + (660..2400 step 15).map { at(it, if (it in 1320..1740) 0.0 else null, null) } + listOf(at(2460, 600.0, 15_000.0))
+        assertEquals(10_000.0, day(date, two).productionWh!! + day(date.plusDays(1), two).productionWh!!, 20.0)
+        // Un changement d'onduleur ne passe pas pour une production.
+        assertNull(day(date, listOf(at(600, null, 5000.0), at(660, null, null), at(720, null, 9_000_000.0))).productionWh)
+    }
+
     @Test fun `compteur arrondi reserve aux absences, saut impossible ignore`() {
         val zone = ZoneId.of("Europe/Paris")
         val date = LocalDate.of(2026, 6, 21)

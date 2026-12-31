@@ -144,6 +144,7 @@ fun AppScreen(model: MainViewModel) = SolarTheme {
                         Tab.FAMILY -> FamilyScreen(settings, family, model::follow, model::update)
                         else -> {
                             DevicesScreen(settings, live, model::localId, model::update)
+                            BackgroundCard(model::wakes)
                             NewsCard(settings.weeklyNews, model::newsAllowed, { on -> model.update { it.copy(weeklyNews = on) } }, model::previewNews)
                         }
                     }

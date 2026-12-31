@@ -34,7 +34,7 @@ Une notification locale, vers midi le dimanche, résume les économies des sept 
 
 ## Simulation du cumulus
 
-Avec un cumulus ajouté dans Appareils, le rapport rejoue les mesures par créneaux de 5 minutes et estime le surplus qu’il aurait absorbé. Aucun appareil n’est commandé.
+Avec un cumulus ajouté dans Appareils, le rapport rejoue les mesures par créneaux de 5 minutes et estime le surplus qu’il aurait absorbé. Aucun appareil n’est commandé. Le résultat part aussi avec les statistiques partagées.
 
 ## Export CSV
 

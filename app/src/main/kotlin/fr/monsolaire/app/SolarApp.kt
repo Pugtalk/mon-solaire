@@ -21,6 +21,7 @@ open class SolarApp : Application() {
     val settings by lazy { SettingsStore(this) }
     val repository by lazy { EnergyRepository(HistoryStore(this), settings) }
 
+    val background by lazy { BackgroundLog(this) }
     val news by lazy { WeeklyNews(this, settings, repository) }
     val family by lazy { Family(this, settings, repository, FamilyStore(this), ShareClient({ shareServer })) }
     protected open val shareServer get() = "https://ntfy.sh"
@@ -55,6 +56,7 @@ class RecordWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     override suspend fun doWork(): Result {
         val app = applicationContext as SolarApp
         val live = app.repository.recordOnce()
+        if (app.settings.settings.value.configured) app.background.add(live?.toSample(app.settings.settings.value.plugRole) != null)
         app.repository.syncGrid()
         app.family.send(live)
         // Rattrape un dimanche manqué, puis prépare le suivant.

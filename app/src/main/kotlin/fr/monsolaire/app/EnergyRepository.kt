@@ -55,7 +55,10 @@ class EnergyRepository(private val store: HistoryStore, private val settings: Se
         val s = settings.settings.value
         if (s.demo) return@withContext
         state.toSample(s.plugRole)?.let {
+            // Le compteur retrouvé après une longue absence complète aussi les jours précédents.
+            val lost = it.solarCounterWh != null && (store.lastCounterMs() ?: it.timeMs) < it.timeMs - 86_400_000
             store.add(it)
+            if (lost) synchronized(cache) { cache.clear() }
             revision.value++
         }
     }

@@ -330,7 +330,7 @@ class FamilyTest : ScreenTest() {
         // L'autre maison a déposé les siens.
         val other = fr.monsolaire.core.ShareCode.create()
         messages += other.topic to other.encrypt(fr.monsolaire.core.SharedHome("Chez Papa", System.currentTimeMillis() - 12 * 60_000, 180.0, 420.0, null, listOf(100.0, 50.0, 30.0), true,
-            today = past.first().let { it.copy(energy = it.energy.copy(date = today)) }))
+            today = past.first().let { it.copy(energy = it.energy.copy(date = today), heater = fr.monsolaire.core.HeaterResult(2500.0, 2100.0, 300.0, 87, 1, 0.31)) }))
         other.encryptDays(past).forEach { messages += other.topic to it }
         app.settings.update { it.copy(familyCode = other.text) }
         waitFor("Tu suis Chez Papa")
@@ -351,6 +351,7 @@ class FamilyTest : ScreenTest() {
         rule.onNodeWithText("Rapport").performClick()
         waitFor("Rapport : Chez Papa")
         waitFor("Puissance sur 24 h")
+        waitFor("Surplus absorbé par le cumulus")
         shot("famille-rapport")
         rule.onNodeWithText("Mois").performClick()
         waitFor("Énergie par jour")
@@ -476,6 +477,22 @@ class StorageTest : ScreenTest() {
         assertEquals(start / 1000 + 300, store.lastSlot())
         val d = EnergyRepository(store, app.settings).day(day, demo = false)
         assertEquals(1500.0, d.productionWh!!, 1.0)
+
+        // Deux jours sans l'onduleur : la lecture suivante du compteur complète le premier.
+        val away = LocalDate.now(zone).minusDays(12)
+        val from = away.atStartOfDay(zone).toInstant().toEpochMilli()
+        store.add(Sample(from + 10 * hour, 80.0, 500.0, 10_000.0, null))
+        for (h in 11..50) store.add(Sample(from + h * hour, 80.0, null, null, null))
+        store.add(Sample(from + 58 * hour, 80.0, 500.0, 16_000.0, null))
+        val found = (0L..2L).sumOf { EnergyRepository(store, app.settings).day(away.plusDays(it), demo = false).productionWh ?: 0.0 }
+        assertEquals(6000.0, found, 5.0)
+
+        val log = BackgroundLog(app)
+        val now = 1_800_000_000_000L
+        log.add(true, now - 25 * hour); log.add(true, now - 2 * hour); log.add(false, now - 5 * 60_000)
+        assertEquals(listOf(Wake(now - 2 * hour, true), Wake(now - 5 * 60_000, false)), BackgroundLog(app).all())
+        val said = fr.monsolaire.app.ui.describe(log.all(), now)
+        assertTrue(said, said.contains("il y a 5 min, mais aucun appareil") && said.contains("24 h : 1,"))
         assertEquals(10.0, d.importWh!!, 0.01)
         assertEquals(4.0, d.exportWh!!, 0.01)
     }
@@ -490,6 +507,7 @@ class HeaterScreenTest : ScreenTest() {
         waitFor("Simulation du cumulus")
         rule.onNodeWithText("Simulation du cumulus").performSemanticsAction(SemanticsActions.OnClick)
         waitFor("Eau chaude par jour")
+        waitFor("Autoriser en arrière-plan")
         shot("cumulus-reglages")
         rule.onNodeWithText("Enregistrer").performSemanticsAction(SemanticsActions.OnClick)
         waitFor("Résultat dans l'onglet Rapport")

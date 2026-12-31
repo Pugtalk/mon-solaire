@@ -19,14 +19,18 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.monsolaire.core.DayEnergy
+import fr.monsolaire.core.HeaterResult
 import fr.monsolaire.core.Tariff
 import fr.monsolaire.core.WaterHeater
 import fr.monsolaire.core.simulate
 
 /** Ce que le cumulus aurait absorbé sur la période affichée. */
 @Composable
-fun HeaterCard(days: List<DayEnergy>, heater: WaterHeater, tariff: Tariff) = Card {
-    val results = remember(days, heater, tariff) { days.mapNotNull { it.simulate(heater, tariff) } }
+fun HeaterCard(days: List<DayEnergy>, heater: WaterHeater, tariff: Tariff) =
+    HeaterCard(remember(days, heater, tariff) { days.mapNotNull { it.simulate(heater, tariff) } })
+
+@Composable
+fun HeaterCard(results: List<HeaterResult>) = Card {
     Title("Cumulus sur le surplus (simulation)")
     if (results.isEmpty()) {
         Note("Il faut les mesures du Pro 3EM pour simuler le cumulus.")
@@ -45,7 +49,7 @@ fun HeaterCard(days: List<DayEnergy>, heater: WaterHeater, tariff: Tariff) = Car
     line("Durée de chauffe", (if (r.minutes < 60) "${r.minutes}" to "min" else "${r.minutes / 60} h %02d".format(r.minutes % 60) to "")); HorizontalDivider()
     line("Démarrages", "${r.starts}" to ""); HorizontalDivider()
     line("Économie estimée", euros(r.savings))
-    Note("Comparé à la même eau chaude chauffée au tarif le plus bas de ton contrat. Si ton cumulus chauffe déjà en journée, le surplus réel est un peu plus élevé.", Modifier.padding(top = 6.dp))
+    Note("Comparé à la même eau chaude chauffée au tarif le plus bas du contrat. Si le cumulus chauffe déjà en journée, le surplus réel est un peu plus élevé.", Modifier.padding(top = 6.dp))
 }
 
 @Composable

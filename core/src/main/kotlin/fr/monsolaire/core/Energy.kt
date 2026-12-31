@@ -103,6 +103,8 @@ fun computeDay(date: LocalDate, zone: ZoneId, nowMs: Long, samples: List<Sample>
         }
     }
 
+    if (bridgeCounter(samples, production, zone, start, end)) estimated = true
+
     val gridHistory = arrayOfNulls<Double>(count)
     gridSlots.forEach { s ->
         val i = Math.floorDiv(s.startSec * 1000 - start, SLOT_MS)
@@ -169,6 +171,37 @@ fun computeDay(date: LocalDate, zone: ZoneId, nowMs: Long, samples: List<Sample>
         coverage = if (elapsed > 0) min(1.0, knownSlots.toDouble() / elapsed) else 0.0,
         estimatedHours = estimated,
     )
+}
+
+/**
+ * Rattrape la production quand le compteur est resté illisible alors que d'autres relevés avaient lieu,
+ * par exemple le réseau lu à distance pendant que l'onduleur n'est joignable qu'à la maison.
+ * Ce qui n'a pas été vu entre deux lectures du compteur est réparti sur les seuls moments non mesurés.
+ * Renvoie vrai si une partie de la journée en devient estimée.
+ */
+private fun bridgeCounter(samples: List<Sample>, production: SlotSeries, zone: ZoneId, start: Long, end: Long): Boolean {
+    var estimated = false
+    val known = samples.indices.filter { samples[it].solarCounterWh != null }
+    known.zipWithNext { i, j ->
+        if (j == i + 1) return@zipWithNext
+        val span = samples[j].timeMs - samples[i].timeMs
+        val delta = samples[j].solarCounterWh!! - samples[i].solarCounterWh!!
+        if (delta !in 0.0..(MAX_SOLAR_W * span / 3_600_000 + 100)) return@zipWithNext
+        val (measured, missing) = (i until j).map { samples[it] to samples[it + 1] }.partition { (a, b) ->
+            b.timeMs - a.timeMs <= MAX_POWER_GAP_MS && a.solarW != null && b.solarW != null
+        }
+        val seen = measured.sumOf { (a, b) -> (a.solarW!! + b.solarW!!) / 2 * (b.timeMs - a.timeMs) / 3_600_000.0 }
+        val rest = max(0.0, delta - seen)
+        val weights = missing.map { (a, b) -> (a.timeMs until b.timeMs step SLOT_MS).sumOf { daylight(it + min(SLOT_MS, b.timeMs - it) / 2, zone) * min(SLOT_MS, b.timeMs - it) } }
+        val total = weights.sum()
+        if (total <= 0) return@zipWithNext
+        missing.forEachIndexed { k, (a, b) ->
+            val energy = rest * weights[k] / total
+            production.add(a.timeMs, b.timeMs, energy) { daylight(it, zone) }
+            if (energy > 100 && b.timeMs > start && a.timeMs < end) estimated = true
+        }
+    }
+    return estimated
 }
 
 private fun Double.toWatts() = this * 3600 / ShellyClient.SLOT_SEC

@@ -52,6 +52,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     val newsAllowed get() = solar.news.allowed
 
+    fun wakes() = solar.background.all()
+
     fun previewNews() { viewModelScope.launch { solar.news.preview() } }
 
     private val family = solar.family

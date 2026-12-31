@@ -12,6 +12,7 @@ import fr.monsolaire.core.SharedDay
 import fr.monsolaire.core.SharedDays
 import fr.monsolaire.core.SharedHome
 import fr.monsolaire.core.cost
+import fr.monsolaire.core.simulate
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -119,7 +120,7 @@ class Family(
     private suspend fun shared(date: LocalDate): SharedDay {
         val tariff = settings.settings.value.tariff
         val day = repository.day(date, false)
-        return SharedDay(day, day.cost(tariff), tariff.contract)
+        return SharedDay(day, day.cost(tariff), tariff.contract, settings.settings.value.heater?.let { day.simulate(it, tariff) })
     }
 
     suspend fun receive() = receiving.withLock {
@@ -156,11 +157,11 @@ class Family(
     /** Ajoute les journées à l'affichage et renvoie celles qui apportent du nouveau. */
     private fun keep(days: List<SharedDay>): Collection<SharedDay> {
         val known = flow.value.days
-        val changed = days.associateBy { it.energy.date }.filter { (date, day) ->
-            val old = known[date]
+        val changed = days.associateBy { it.energy.date }.mapValues { (date, day) ->
             // Un bilan identique reçu sans sa courbe ne doit pas effacer celle déjà gardée.
-            day != old && !(day.energy.curve.isEmpty() && old?.withoutCurve() == day)
-        }
+            val old = known[date]
+            if (day.energy.curve.isEmpty() && old != null && old.withoutCurve().energy == day.energy) day.copy(energy = old.energy) else day
+        }.filter { (date, day) -> day != known[date] }
         if (changed.isNotEmpty()) flow.update { it.copy(days = known + changed) }
         return changed.values
     }

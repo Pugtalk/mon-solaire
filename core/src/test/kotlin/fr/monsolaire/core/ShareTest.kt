@@ -66,6 +66,15 @@ class ShareTest {
         assertEquals(emptyList<SharedDay>(), SharedDays.read(byteArrayOf(9, 9, 9)))
     }
 
+    @Test fun `la simulation du cumulus voyage sans gener les anciennes versions`() {
+        val heater = HeaterResult(5200.0, 3100.0, 400.0, 130, 2, -0.1234)
+        val a = SharedDays.read(SharedDays.write(listOf(noisy(LocalDate.of(2026, 6, 10))))).single()
+        val b = a.withoutCurve()
+        assertNull(a.heater)
+        val sent = listOf(a.copy(heater = heater), b)
+        assertEquals(sent, SharedDays.read(SharedDays.write(sent)))
+    }
+
     @Test fun `un an d'historique tient dans la limite du relais`() {
         val code = ShareCode.create()
         val last = LocalDate.of(2026, 12, 29)
