@@ -1,6 +1,6 @@
 {
- "version": "1.8",
- "file": "versions/mon-solaire-1.8.apk",
- "sha256": "0149463ea65590266364741617a70f25acfb8b4123d8ac21645cb3e082194b1f",
- "notes": "Simulation du cumulus sur le surplus solaire, à ajouter dans Appareils."
+ "version": "1.9",
+ "file": "versions/mon-solaire-1.9.apk",
+ "sha256": "3024b2edb18b72c48b2dc2cd9a77af922caf8cf1d2e596b5bbcfa0fc990715b2",
+ "notes": "Production du Deye rattrapée après une absence, suivi des relevés application fermée, simulation du cumulus visible chez l'autre."
 }
