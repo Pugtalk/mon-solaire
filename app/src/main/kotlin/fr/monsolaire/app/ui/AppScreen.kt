@@ -129,6 +129,7 @@ fun AppScreen(model: MainViewModel) = SolarTheme {
                     HorizontalPager(pager, Modifier.weight(1f)) { index ->
                         when {
                             tab == Tab.HOME && index == 0 -> page("Mon Solaire") {
+                                if (settings.configured && !settings.demo) BackgroundReminder()
                                 HomeScreen(settings, live, day, gridFree, model::setPlug, { tab = Tab.DEVICES }, { model.update { it.copy(demo = true) } })
                             }
                             tab == Tab.HOME -> page(other) { OtherHome(family, now, today) }
@@ -143,8 +144,9 @@ fun AppScreen(model: MainViewModel) = SolarTheme {
                     when (tab) {
                         Tab.FAMILY -> FamilyScreen(settings, family, model::follow, model::update)
                         else -> {
+                            if (settings.configured && !settings.demo) BackgroundCard(model::wakes)
+                            if (settings.hasMeter && !settings.demo) HistoryCard(settings.meter != null, model.history)
                             DevicesScreen(settings, live, model::localId, model::update)
-                            BackgroundCard(model::wakes)
                             NewsCard(settings.weeklyNews, model::newsAllowed, { on -> model.update { it.copy(weeklyNews = on) } }, model::previewNews)
                         }
                     }

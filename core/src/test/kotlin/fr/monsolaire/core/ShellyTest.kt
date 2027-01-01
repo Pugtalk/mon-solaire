@@ -89,6 +89,19 @@ class ShellyTest {
         assertTrue(server.takeRequest().path!!.contains("ts=1200"))
     }
 
+    @Test fun `historique en profil monophase, somme des trois pinces`() = runBlocking {
+        fun page(vararg v: String) = MockResponse().setBody("""{"keys":["net_act_energy"],"data":[{"ts":600,"period":300,"values":[${v.joinToString(",") { "[$it]" }}]}]}""")
+        server.enqueue(page("10", "20", "30"))
+        server.enqueue(page("-4", "-25"))
+        server.enqueue(page("1", "1", "1"))
+        // Le dernier créneau manque sur une pince : il n'est pas gardé.
+        assertEquals(listOf(GridSlot(600, 7.0), GridSlot(900, -4.0)), client().clampHistory(3, 600, 3000))
+        assertEquals(listOf("id=0", "id=1", "id=2"), (0..2).map { server.takeRequest().path!! }.map {
+            assertTrue(it.startsWith("/rpc/EM1Data.GetNetEnergies"))
+            it.substringAfter("?").substringBefore("&")
+        })
+    }
+
     @Test fun `adresses saisies`() {
         assertEquals("http://192.168.1.20/", ShellyClient.parseHost(" 192.168.1.20 ").toString())
         assertEquals("http://192.168.1.20/", ShellyClient.parseHost("http://192.168.1.20/#/home").toString())

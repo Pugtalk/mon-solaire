@@ -52,6 +52,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     val newsAllowed get() = solar.news.allowed
 
+    /** Fin de l'historique relu dans le Pro 3EM, et raison du dernier échec. */
+    val history: Flow<Pair<Long?, String?>> = combine(repository.changes, repository.syncError) { _, error -> repository.historyEndMs() to error }
+
     fun wakes() = solar.background.all()
 
     fun previewNews() { viewModelScope.launch { solar.news.preview() } }
@@ -108,7 +111,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun keepHistory(state: LiveState) {
         val now = System.currentTimeMillis()
         if (settings.value.demo) return
-        if (now - lastRecordMs > 60_000 && state.toSample(settings.value.plugRole) != null) {
+        // Sans attendre chaque appareil, le premier relevé n'aurait que le plus rapide des deux.
+        if (now - lastRecordMs > 60_000 && state.settled && state.toSample(settings.value.plugRole) != null) {
             lastRecordMs = now
             viewModelScope.launch { repository.record(state) }
         }

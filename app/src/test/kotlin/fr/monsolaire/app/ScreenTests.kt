@@ -507,7 +507,6 @@ class HeaterScreenTest : ScreenTest() {
         waitFor("Simulation du cumulus")
         rule.onNodeWithText("Simulation du cumulus").performSemanticsAction(SemanticsActions.OnClick)
         waitFor("Eau chaude par jour")
-        waitFor("Autoriser en arrière-plan")
         shot("cumulus-reglages")
         rule.onNodeWithText("Enregistrer").performSemanticsAction(SemanticsActions.OnClick)
         waitFor("Résultat dans l'onglet Rapport")
@@ -522,5 +521,57 @@ class HeaterScreenTest : ScreenTest() {
         waitFor("Surplus absorbé par le cumulus")
         app.settings.update { it.copy(heater = null) }
         assertNull(SettingsStore(app).settings.value.heater)
+    }
+}
+
+/** Pro 3EM réglé en monophasé, téléphone resté endormi toute la nuit. */
+class ClampHistoryTest : ScreenTest() {
+    @Test fun `totaux du jour relus pince par pince`() {
+        val zone = ZoneId.systemDefault()
+        val midnight = LocalDate.now(zone).atStartOfDay(zone).toEpochSecond()
+        val calls = java.util.concurrent.CopyOnWriteArrayList<String>()
+        shelly.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val url = request.requestUrl!!
+                val method = url.pathSegments.last()
+                calls += method
+                return when {
+                    method == "EM1Data.GetRecords" -> MockResponse().setBody("""{"data_blocks":[{"ts":${midnight - 86_400 * 5},"period":60,"records":7200}]}""")
+                    method == "EM1Data.GetNetEnergies" -> {
+                        val from = url.queryParameter("ts")!!.toLong()
+                        val count = (url.queryParameter("end_ts")!!.toLong() - from) / 300
+                        val wh = if (url.queryParameter("id") == "0") 20 else 1
+                        MockResponse().setBody("""{"data":[{"ts":$from,"period":300,"values":[${List(count.toInt()) { "[$wh]" }.joinToString(",")}]}]}""")
+                    }
+                    method.startsWith("EMData") -> MockResponse().setResponseCode(404).setBody("""{"code":404,"message":"No handler for $method"}""")
+                    else -> MockResponse().setBody("""{"em1:0":{"act_power":600.0},"em1:1":{"act_power":30.0},"em1:2":{"act_power":21.0}}""")
+                }
+            }
+        }
+        waitFor("Connecte ton installation")
+        app.settings.update { it.copy(meter = ShellyConfig("127.0.0.1:${shelly.port}")) }
+        waitFor("Tes trois pinces")
+        // Le bouton est sur l'écran Maison, demande la bonne autorisation, puis disparaît.
+        rule.onNodeWithText("Autoriser en arrière-plan").performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, org.robolectric.Shadows.shadowOf(rule.activity).nextStartedActivity.action)
+        shot("maison-autoriser")
+        rule.onNodeWithText("Rapport").performClick()
+        waitFor("Période précédente", description = true)
+        rule.onNodeWithContentDescription("Période précédente").performClick()
+        // 288 créneaux de 22 Wh.
+        waitFor("6,34")
+        assertTrue(calls.none { it.startsWith("EMData") })
+        rule.onNodeWithText("Appareils").performClick()
+        waitFor("Historique du Pro 3EM")
+        waitFor("Relu jusqu'au")
+        waitFor("Pas encore autorisé")
+        shot("historique")
+        val power = app.getSystemService(android.os.PowerManager::class.java)
+        org.robolectric.Shadows.shadowOf(power).setIgnoringBatteryOptimizations(app.packageName, true)
+        rule.onNodeWithText("Maison").performClick()
+        waitFor("Tes trois pinces")
+        rule.onNodeWithText("Autoriser en arrière-plan").assertDoesNotExist()
+        rule.onNodeWithText("Appareils").performClick()
+        waitFor("✓ Autorisé en arrière-plan")
     }
 }

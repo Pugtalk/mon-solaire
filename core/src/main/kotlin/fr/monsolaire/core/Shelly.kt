@@ -90,15 +90,26 @@ class ShellyClient(private val config: ShellyConfig, base: OkHttpClient = defaul
      * La somme des trois phases est faite avant de séparer soutirage et injection,
      * comme le fait un compteur triphasé.
      */
-    suspend fun gridHistory(fromSec: Long, toSec: Long): List<GridSlot> {
+    suspend fun gridHistory(fromSec: Long, toSec: Long): List<GridSlot> = history("EMData", 0, fromSec, toSec)
+
+    /**
+     * Même historique pour un Pro 3EM en profil « monophasé », où chaque pince a le sien.
+     * Un créneau n'est gardé que si toutes les pinces l'ont enregistré.
+     */
+    suspend fun clampHistory(clamps: Int, fromSec: Long, toSec: Long): List<GridSlot> =
+        (0 until clamps).flatMap { history("EM1Data", it, fromSec, toSec) }
+            .groupBy { it.startSec }.filterValues { it.size == clamps }
+            .map { (start, parts) -> GridSlot(start, parts.sumOf { it.netWh }) }.sortedBy { it.startSec }
+
+    private suspend fun history(component: String, id: Int, fromSec: Long, toSec: Long): List<GridSlot> {
         val slots = mutableListOf<GridSlot>()
         var from = fromSec - Math.floorMod(fromSec, SLOT_SEC)
         // Le boîtier découpe les longues réponses ; la borne évite une boucle sans fin.
         repeat(MAX_PAGES) {
             if (from >= toSec) return slots
             val page = rpc(
-                "EMData.GetNetEnergies",
-                mapOf("id" to "0", "ts" to "$from", "end_ts" to "$toSec", "period" to "$SLOT_SEC"),
+                "$component.GetNetEnergies",
+                mapOf("id" to "$id", "ts" to "$from", "end_ts" to "$toSec", "period" to "$SLOT_SEC"),
             )
             slots += parseNetEnergies(page).filter { it.startSec < toSec }
             val next = page.long("next_record_ts") ?: return slots
@@ -109,8 +120,8 @@ class ShellyClient(private val config: ShellyConfig, base: OkHttpClient = defaul
     }
 
     /** Date du plus ancien enregistrement encore présent dans le Pro 3EM, ou null s'il est vide. */
-    suspend fun gridHistoryStart(): Long? =
-        rpc("EMData.GetRecords", mapOf("id" to "0", "ts" to "0")).arr("data_blocks").orEmpty()
+    suspend fun gridHistoryStart(triphase: Boolean = true): Long? =
+        rpc(if (triphase) "EMData.GetRecords" else "EM1Data.GetRecords", mapOf("id" to "0", "ts" to "0")).arr("data_blocks").orEmpty()
             .mapNotNull { it.long("ts") }.minOrNull()
 
     private suspend fun rpc(method: String, params: Map<String, String> = emptyMap()): JsonObject {

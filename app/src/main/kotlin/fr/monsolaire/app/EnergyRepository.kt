@@ -78,6 +78,14 @@ class EnergyRepository(private val store: HistoryStore, private val settings: Se
         return last
     }
 
+    private val syncState = MutableStateFlow<String?>(null)
+
+    /** Pourquoi la dernière relecture de l'historique a échoué, ou null. */
+    val syncError: StateFlow<String?> = syncState
+
+    /** Dernier moment couvert par l'historique relu dans le Pro 3EM. */
+    suspend fun historyEndMs(): Long? = withContext(Dispatchers.IO) { store.lastSlot()?.let { (it + ShellyClient.SLOT_SEC) * 1000 } }
+
     /** Copie dans le téléphone ce que le Pro 3EM a enregistré depuis la dernière fois. */
     suspend fun syncGrid() = withContext(Dispatchers.IO) {
         val s = settings.settings.value
@@ -86,23 +94,37 @@ class EnergyRepository(private val store: HistoryStore, private val settings: Se
         syncLock.withLock {
             try {
                 val client = ShellyClient(meter)
+                val reading = client.grid()
                 val from = store.lastSlot()?.plus(ShellyClient.SLOT_SEC)
-                    ?: client.gridHistoryStart()?.let { it + Math.floorMod(-it, ShellyClient.SLOT_SEC) }
-                    ?: return@withLock
+                    ?: client.gridHistoryStart(reading.triphase)?.let { it + Math.floorMod(-it, ShellyClient.SLOT_SEC) }
                 // Deux minutes de marge : le boîtier enregistre chaque minute avec un léger retard.
                 val now = System.currentTimeMillis() / 1000 - 120
                 val to = now - now % ShellyClient.SLOT_SEC
-                if (from >= to) return@withLock
-                val slots = client.gridHistory(from, to)
-                if (slots.isNotEmpty()) {
-                    store.addSlots(slots)
-                    val first = Instant.ofEpochSecond(slots.first().startSec).atZone(ZoneId.systemDefault()).toLocalDate()
-                    synchronized(cache) { cache.keys.removeAll { it >= first } }
-                    revision.value++
+                var found = false
+                var at = from ?: to
+                // Par tranches enregistrées une à une : refermer l'application ne fait pas tout recommencer.
+                while (at < to) {
+                    val end = minOf(to, at + CHUNK_SEC)
+                    val slots = if (reading.triphase) client.gridHistory(at, end) else client.clampHistory(reading.phases.size, at, end)
+                    if (slots.isNotEmpty()) {
+                        found = true
+                        store.addSlots(slots)
+                        val first = Instant.ofEpochSecond(slots.first().startSec).atZone(ZoneId.systemDefault()).toLocalDate()
+                        synchronized(cache) { cache.keys.removeAll { it >= first } }
+                        revision.value++
+                    }
+                    at = end
                 }
-            } catch (_: DeviceException) {
-                // Hors de la maison, ou profil monophasé sans historique commun : les relevés suffisent.
+                syncState.value = "Le Pro 3EM répond, mais son historique est vide".takeIf { from == null || (!found && to - from > EMPTY_SEC) }
+            } catch (e: DeviceException) {
+                // Hors de la maison : les relevés du téléphone servent en attendant.
+                syncState.value = e.message
             }
         }
+    }
+
+    private companion object {
+        const val CHUNK_SEC = 2 * 86_400L
+        const val EMPTY_SEC = 1_800L
     }
 }
