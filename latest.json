@@ -1,6 +1,6 @@
 {
- "version": "1.9",
- "file": "versions/mon-solaire-1.9.apk",
- "sha256": "3024b2edb18b72c48b2dc2cd9a77af922caf8cf1d2e596b5bbcfa0fc990715b2",
- "notes": "Production du Deye rattrapée après une absence, suivi des relevés application fermée, simulation du cumulus visible chez l'autre."
+ "version": "1.10",
+ "file": "versions/mon-solaire-1.10.apk",
+ "sha256": "391e5cdbfa9ff2c904fb5df1ae601e94992d9742e1d2eaa260e41eec448ee1f9",
+ "notes": "Bouton pour autoriser les relevés en arrière-plan sur l'écran Maison. Historique du Pro 3EM relu aussi en réglage monophasé."
 }
